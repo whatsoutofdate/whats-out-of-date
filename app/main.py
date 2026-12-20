@@ -1,8 +1,6 @@
 """HTTP API + dashboard."""
-import base64
 import logging
 import os
-import secrets
 import threading
 from contextlib import asynccontextmanager
 
@@ -12,13 +10,19 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from . import notify, vuln
+from .auth import Auth
 from .engine import Engine, short
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 HERE = os.path.dirname(__file__)
 engine = Engine(os.environ.get("PW_CONFIG", "/config/config.yaml"), os.environ.get("PW_DATA", "/data"))
-AUTH = os.environ.get("PW_AUTH", "")  # "user:password" turns on HTTP Basic for the dashboard and API
-OPEN_PATHS = {"/healthz", "/badge.svg", "/api/containers", "/api/v1/checks/", "/api/summary"}  # read-only, used by Homer / HA
+auth = Auth(engine.data_dir, os.environ.get("PW_AUTH", ""))  # see auth.py: generated password unless PW_AUTH says otherwise
+OPEN_PATHS = {"/healthz", "/badge.svg"}
+# Read-only status for a Homer card or a Home Assistant sensor, which cannot log in. They name every
+# tracked item, so they need the login too unless PW_PUBLIC_STATUS=true.
+STATUS_PATHS = {"/api/containers", "/api/v1/checks/", "/api/summary"}
+if os.environ.get("PW_PUBLIC_STATUS", "").strip().lower() in ("1", "true", "yes", "on"):
+    OPEN_PATHS |= STATUS_PATHS
 
 
 @asynccontextmanager
@@ -34,13 +38,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], a
 
 @app.middleware("http")
 async def basic_auth(request: Request, call_next):
-    if AUTH and request.url.path not in OPEN_PATHS and request.method != "OPTIONS":
-        try:
-            given = base64.b64decode(request.headers.get("authorization", "")[6:]).decode()
-        except Exception:
-            given = ""
-        if not secrets.compare_digest(given, AUTH):
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="PatchWatch"'})
+    if request.url.path not in OPEN_PATHS and request.method != "OPTIONS":
+        status = auth.check(request.headers.get("authorization", ""), request.client.host if request.client else "")
+        if status == 429:
+            return Response("Too many wrong passwords. Wait a minute and try again.", status_code=429,
+                            headers={"Retry-After": "60"})
+        if status != 200:
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="PatchWatch", charset="UTF-8"'})
     return await call_next(request)
 
 

@@ -25,11 +25,42 @@ docker compose up -d --build
 
 Dashboard: `http://<docker-host>:8099` (shown as `patchwatch.lan` below). To serve it over HTTPS, put any reverse
 proxy in front of port 8099.
-There is no login by default: set `PW_AUTH=user:password` in `.env`, or restrict access at your reverse proxy,
-before exposing it beyond a network you trust.
 
 The first check starts a minute after the container does, then every 6 hours. That first run only pushes
 for actively exploited CVEs, so it does not page you for every old finding.
+
+## Login
+
+The dashboard and API always ask for a login, and there is no default password. On its first start PatchWatch
+generates one and prints it once to the log:
+
+```bash
+docker logs patchwatch 2>&1 | grep -B2 -A3 "password:"
+```
+
+The user is `admin`. The user name is not case sensitive (`Admin` works too); the password is. Only a salted
+hash of it is stored, in `data/auth.json`.
+
+**Lost it, or want your own?** Replace it from the Docker host. It takes effect at once, with no restart:
+
+```bash
+docker exec patchwatch python -m app.password            # generate a new one and print it
+docker exec -it patchwatch python -m app.password --set  # type your own
+```
+
+Deleting `data/auth.json` and restarting the container also generates a new one.
+
+Settings in `.env`:
+
+| Setting | Effect |
+|---|---|
+| `PW_AUTH=` (empty, the default) | Generated password, as above |
+| `PW_AUTH=user:password` | Fixed credentials from the environment instead of a generated password |
+| `PW_AUTH=off` | No login at all. Only for use behind a reverse proxy that has its own |
+| `PW_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without the login, for a Homer card or a Home Assistant sensor. They list the name of every tracked item and whether it is out of date |
+
+`/healthz` and `/badge.svg` (a count such as "3 updates") never need the login. Ten wrong passwords from one
+address within ten minutes lock that address out for a minute.
 
 ## Read-only SSH user
 
@@ -172,7 +203,8 @@ Finding the right CPE for something new: `GET /api/cpe-search?q=frigate` lists v
 
 ## Integrations
 
-**Homer** - PatchWatch answers like What's Up Docker, so Homer's built-in card works:
+**Homer** - PatchWatch answers like What's Up Docker, so Homer's built-in card works (it needs
+`PW_PUBLIC_STATUS=true`, see Login):
 
 ```yaml
 - name: "PatchWatch"
@@ -188,7 +220,8 @@ blocks in the example config are already wired to them. Each takes its own `even
 Rocket.Chat). `webhook` and `ntfy` can each be a list to send to several places. Notifications about CVEs known
 to be exploited go out at the highest priority.
 
-**Home Assistant** - pushes use the `notify.*` service named in the config. For a sensor as well:
+**Home Assistant** - pushes use the `notify.*` service named in the config. For a sensor as well (it needs
+`PW_PUBLIC_STATUS=true`, or `authentication: basic` with `username` and `password` on the sensor):
 
 ```yaml
 rest:
@@ -199,7 +232,7 @@ rest:
       - {name: "PatchWatch exploited CVEs", value_template: "{{ value_json.kev }}"}
 ```
 
-**Test the channels:** `curl -X POST http://patchwatch.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
+**Test the channels:** `curl -u admin -X POST http://patchwatch.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
 
 ## API
 
@@ -225,12 +258,12 @@ dashboard that names the item and the field, for example `item 'Plex': needs url
 ## Development
 
 ```bash
-pip install -r requirements.txt pytest
+pip install -r requirements.txt pytest httpx
 python -m pytest
 ```
 
-The tests cover config loading and validation, presets, where component commands run, Docker image detection
-and the notification channels. None of them need a network or a real host.
+The tests cover config loading and validation, presets, where component commands run, Docker image detection,
+the notification channels and the login. None of them need a network or a real host.
 
 ## Licence
 
