@@ -1,6 +1,6 @@
 services:
   wood:
-    image: ghcr.io/whatsoutofdate/whats-out-of-date:edge   # built from main; a version tag once there is a release
+    image: ghcr.io/whatsoutofdate/whats-out-of-date:latest   # newest release. Pin one with :0.1.0, or follow main with :edge
     build: .                    # only used with `docker compose up -d --build`, from a clone of the repository
     container_name: wood
     restart: unless-stopped

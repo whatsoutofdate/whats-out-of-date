@@ -33,7 +33,8 @@ docker logs wood                                    # the generated admin passwo
 ```
 
 To update: `docker compose pull && docker compose up -d`. What changed is in [CHANGELOG.md](CHANGELOG.md). To build it yourself, clone the repository and
-run `docker compose up -d --build`. The image is published for amd64 and arm64.
+run `docker compose up -d --build`. The image is published for amd64 and arm64: `latest` is the newest
+release, a version such as `0.1.0` pins one, and `edge` follows the `main` branch.
 
 Dashboard: `http://<docker-host>:8099` (shown as `wood.lan` below). Adding `#item=<id>` to that address opens one
 item's panel directly. To serve it over HTTPS, put any reverse

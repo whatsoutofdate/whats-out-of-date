@@ -431,7 +431,7 @@ def _github_tags(spec, ctx):
     tags = [t for t in tags if vtuple(t) and not re.search(r"(rc|beta|alpha|dev)", t, re.I)]
     if not tags:
         raise ValueError("no version-like tags found")
-    return {"version": max(tags, key=vtuple), "date": "", "url": f"https://github.com/{repo}/tags"}
+    return {"version": max(tags, key=vtuple), "date": "", "url": spec.get("link") or f"https://github.com/{repo}/tags"}
 
 
 def eol_info(product: str, current: str, ctx: Ctx) -> dict:
