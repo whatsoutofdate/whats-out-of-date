@@ -153,3 +153,7 @@ rest:
 - CVEs in bundled components (the PHP or nginx inside an appliance) are not attributed to the appliance.
   Track the component as its own item where it matters.
 - No CVE source is set for Mealie, Blue Iris, or containers tracked by digest.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
