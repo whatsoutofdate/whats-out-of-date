@@ -129,6 +129,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const link = (u, t) => /^https?:\/\//.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
 let state = {items: [], summary: {}}, filter = "all", openId = null, pollFast = false;
+// #item=<id> in the address opens that item's panel, so a link can point straight at one
+try { openId = decodeURIComponent((location.hash.match(/^#item=(.+)$/) || [])[1] || "") || null; } catch (e) {}
+const setHash = id => history.replaceState(null, "", id ? "#item=" + encodeURIComponent(id) : location.pathname + location.search);
 let fastUntil = 0, wasRunning = false, doneTimer = null;
 
 // Progress for a full check or a single item (with its components): a bar across the top of the page,
@@ -256,7 +259,7 @@ async function load() {
 }
 
 async function openPanel(id, quiet) {
-  openId = id;
+  openId = id; setHash(id);
   const d = await (await api("api/items/" + encodeURIComponent(id))).json();
   const lag = d.installed_release_date && d.latest_date && d.status === "outdated"
     ? `${Math.max(0, Math.round((new Date(d.latest_date) - new Date(d.installed_release_date)) / 864e5))} days of releases behind` : "";
@@ -316,7 +319,7 @@ async function openPanel(id, quiet) {
   h += d.history.length ? "</div>" : `</div><div class="sub">Nothing recorded yet.</div>`;
   const p = $("#panel"), top = p.scrollTop;
   p.innerHTML = h; p.classList.add("open"); if (quiet) p.scrollTop = top;
-  $("#closeP").onclick = () => { p.classList.remove("open"); openId = null; };
+  $("#closeP").onclick = () => { p.classList.remove("open"); openId = null; setHash(null); };
   p.querySelectorAll(".comp").forEach(el => el.onclick = () => openPanel(el.dataset.id));
   if ($("#toParent")) $("#toParent").onclick = e => { e.preventDefault(); openPanel(d.parent); };
   $("#recheck").onclick = async () => { await api(`api/items/${encodeURIComponent(id)}/check`, {method: "POST"}); startFast(); };
@@ -338,7 +341,7 @@ api("api/me").then(r => r.json()).then(me => {
   document.body.classList.toggle("viewer", me.role !== "admin");
   if (me.login) { $("#logoutBtn").hidden = false; $("#logoutBtn").onclick = async () => { await api("api/logout", {method: "POST"}); location.href = "login"; }; }
 }).catch(() => {});
-document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#panel").classList.remove("open"); openId = null; } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#panel").classList.remove("open"); openId = null; setHash(null); } });
 load();
 // Refresh every second while a check runs, every 30 seconds otherwise.
 let lastLoad = Date.now(), loading = false;

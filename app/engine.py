@@ -289,6 +289,8 @@ class Engine:
             return listed
         spec = item.get("latest") or {}
         spec = {} if isinstance(spec, list) else spec
+        if spec.get("type") == "self" and not vtuple(version):   # this program, built from a commit
+            spec = {"type": "github_commits", "repo": sources.SELF_REPO}
         if spec.get("type") == "github_commits":
             try:
                 commit = sources._gh(ctx, f"repos/{spec['repo']}/commits/{version}")

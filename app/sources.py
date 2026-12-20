@@ -11,6 +11,7 @@ from .presets import OS_PRODUCTS
 from .util import jpath, to_date, vnorm, vtuple
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+SELF_REPO = "whatsoutofdate/whats-out-of-date"
 UA = {"User-Agent": "whats-out-of-date/1.0 (homelab version monitor)"}
 VERSION_TAG = re.compile(r"^v?\d+(\.\d+)+")
 
@@ -163,6 +164,9 @@ def _detect_self(spec: dict) -> dict:
     `what` is app (the default), python, openssl, os, or the name of an installed Python package."""
     what = str(spec.get("what") or "app")
     if what == "app":
+        version = os.environ.get("WOOD_VERSION", "").strip()
+        if re.fullmatch(r"v?\d+\.\d+(\.\d+)*", version):   # a release image; the rolling one says "edge"
+            return {"version": version.lstrip("v"), "mode": "version"}
         commit = os.environ.get("WOOD_COMMIT", "").strip().lower()
         if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
             raise ValueError("this build does not record which commit it was built from (the published image does)")
@@ -326,6 +330,11 @@ def _latest_one(spec, found: dict, ctx: Ctx):
         return None
     kind = spec["type"]
     current = found.get("version", "")
+    if kind == "self":  # this program: a release is compared with the newest release, any other build with main
+        if found.get("mode") == "commit":
+            return _latest_one({"type": "github_commits", "repo": SELF_REPO, "branch": "main"}, found, ctx)
+        return _latest_one({"type": "github_tags", "repo": SELF_REPO, "tag_regex": r"^v?(\d+\.\d+(?:\.\d+)*)$",
+                            "link": f"https://github.com/{SELF_REPO}/blob/main/CHANGELOG.md"}, found, ctx)
     if kind == "github_release":
         return _github_release(spec, ctx)
     if kind == "github_tags":

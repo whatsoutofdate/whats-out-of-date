@@ -50,7 +50,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], a
 
 
 def _networks(text: str) -> list:
-    """WOOD_TRUSTED_PROXIES: comma or space separated addresses or networks, e.g. '192.168.1.5, 172.16.0.0/12'."""
+    """WOOD_TRUSTED_PROXIES: comma or space separated addresses or networks, e.g. '192.168.0.5, 172.16.0.0/12'."""
     out = []
     for part in text.replace(",", " ").split():
         try:

@@ -99,6 +99,11 @@ def test_the_app_reads_its_own_versions_without_any_host(monkeypatch):
     assert one("PyYAML")["version"][0].isdigit() and one("openssl")["version"][0].isdigit()
     monkeypatch.setenv("WOOD_COMMIT", "4D32B9F0A1B2C3D4E5F60718293A4B5C6D7E8F90")
     assert detect({"detect": {"type": "self"}}, {}, None) == {"version": "4d32b9f", "mode": "commit"}
+    for release in ("0.1.0", "v0.1.0"):   # a release image knows its version, and that wins over the commit
+        monkeypatch.setenv("WOOD_VERSION", release)
+        assert detect({"detect": {"type": "self"}}, {}, None) == {"version": "0.1.0", "mode": "version"}
+    monkeypatch.setenv("WOOD_VERSION", "edge")
+    assert detect({"detect": {"type": "self"}}, {}, None)["mode"] == "commit"
     monkeypatch.setenv("WOOD_COMMIT", "")
     with pytest.raises(ValueError, match="does not record"):
         detect({"detect": {"type": "self"}}, {}, None)

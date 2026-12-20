@@ -53,3 +53,4 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             WOOD_COMMIT=${{ github.sha }}
+            WOOD_VERSION=${{ steps.meta.outputs.version }}

@@ -320,19 +320,19 @@ class FakeRequest:
 
 def test_forwarded_address_is_ignored_unless_the_proxy_is_trusted(web):
     main, _, _ = web()
-    assert main._client(FakeRequest("192.168.1.5", "203.0.113.9")) == "192.168.1.5"
+    assert main._client(FakeRequest("192.168.0.5", "203.0.113.9")) == "192.168.0.5"
 
 
 def test_behind_a_trusted_proxy_the_visitor_address_is_used(web):
-    main, _, _ = web(WOOD_TRUSTED_PROXIES="192.168.1.5, 172.16.0.0/12 not-an-address")
-    assert main._client(FakeRequest("192.168.1.5", "203.0.113.9")) == "203.0.113.9"
+    main, _, _ = web(WOOD_TRUSTED_PROXIES="192.168.0.5, 172.16.0.0/12 not-an-address")
+    assert main._client(FakeRequest("192.168.0.5", "203.0.113.9")) == "203.0.113.9"
     assert main._client(FakeRequest("172.18.0.3", "203.0.113.9")) == "203.0.113.9"
     # a visitor can put anything in front of what the proxy adds: only the part the proxy wrote counts
-    assert main._client(FakeRequest("192.168.1.5", "10.9.9.9, 198.51.100.7")) == "198.51.100.7"
+    assert main._client(FakeRequest("192.168.0.5", "10.9.9.9, 198.51.100.7")) == "198.51.100.7"
     # two trusted proxies in a row
-    assert main._client(FakeRequest("192.168.1.5", "203.0.113.9, 172.18.0.3")) == "203.0.113.9"
+    assert main._client(FakeRequest("192.168.0.5", "203.0.113.9, 172.18.0.3")) == "203.0.113.9"
     # not from the proxy at all: the header is made up
-    assert main._client(FakeRequest("192.168.1.77", "203.0.113.9")) == "192.168.1.77"
+    assert main._client(FakeRequest("192.168.0.77", "203.0.113.9")) == "192.168.0.77"
     # nothing usable in the header
-    assert main._client(FakeRequest("192.168.1.5")) == "192.168.1.5"
-    assert main._client(FakeRequest("192.168.1.5", "garbage")) == "192.168.1.5"
+    assert main._client(FakeRequest("192.168.0.5")) == "192.168.0.5"
+    assert main._client(FakeRequest("192.168.0.5", "garbage")) == "192.168.0.5"

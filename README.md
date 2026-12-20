@@ -11,6 +11,12 @@ A small self-hosted web service that, for each thing you run at home (or anywher
 
 Python/FastAPI, SQLite, one container. No agents on the monitored hosts.
 
+![Dashboard: every tracked service with its installed and latest version, status and known CVEs](docs/screenshots/dashboard.png)
+
+Opening a service shows what it relies on, its known vulnerabilities and its version history:
+
+![Item panel for Nginx Proxy Manager, listing the components it relies on](docs/screenshots/item.png)
+
 ## Install (any Docker host)
 
 ```bash
@@ -26,10 +32,11 @@ docker compose up -d
 docker logs wood                                    # the generated admin password, shown once
 ```
 
-To update: `docker compose pull && docker compose up -d`. To build it yourself, clone the repository and
+To update: `docker compose pull && docker compose up -d`. What changed is in [CHANGELOG.md](CHANGELOG.md). To build it yourself, clone the repository and
 run `docker compose up -d --build`. The image is published for amd64 and arm64.
 
-Dashboard: `http://<docker-host>:8099` (shown as `wood.lan` below). To serve it over HTTPS, put any reverse
+Dashboard: `http://<docker-host>:8099` (shown as `wood.lan` below). Adding `#item=<id>` to that address opens one
+item's panel directly. To serve it over HTTPS, put any reverse
 proxy in front of port 8099.
 
 A fresh install already tracks one thing, itself, so the dashboard has real data after the first check.
@@ -79,7 +86,7 @@ Settings in `.env`:
 | `WOOD_AUTH=user:password` | Adds one admin account with fixed credentials, and no password is generated |
 | `WOOD_AUTH=off` | No login at all: everyone is an admin. Only for use behind a reverse proxy that has its own |
 | `WOOD_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without signing in, for things that cannot send an API key. They list the name of every tracked item and whether it is out of date |
-| `WOOD_TRUSTED_PROXIES=192.168.1.5` | The address (or addresses and networks, comma separated) of your reverse proxy. See below |
+| `WOOD_TRUSTED_PROXIES=192.168.0.5` | The address (or addresses and networks, comma separated) of your reverse proxy. See below |
 
 `/healthz` and `/badge.svg` (a count such as "3 updates") never need a login. Ten wrong passwords or keys from
 one address within ten minutes lock that address out for a minute.
@@ -158,10 +165,17 @@ The probes are `os`, `docker-image <container>` and `component <container|-> <na
 of components as on a Proxmox node. Items on that host need no other change: `preset: docker` and `components:`
 pick the probe automatically.
 
-The script also has an optional `ik-llama-build` probe for [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp)
-built from source: set the build's user and binary at the top of the script. Software built from source has no
-version number, so the `ik-llama` preset compares the build's commit with the newest one upstream and reports
-how many commits behind it is.
+The script also has one optional probe for software built from source, which has no version number:
+`ik-llama-build` reads the commit a local [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) build was
+made from (set the build's user and binary at the top of the script). Pair it with a preset of your own that
+compares that commit with the newest one upstream and reports how many commits behind it is:
+
+```yaml
+# config/presets/ik-llama.yaml
+ik-llama:
+  detect: {type: ssh, host: '{host}', command: wood-probe ik-llama-build, regex: 'version: \d+ \(([0-9a-f]{7,40})\)', commit: true}
+  latest: {type: github_commits, repo: ikawrakow/ik_llama.cpp, branch: main}
+```
 
 Do not point SSH items at a host until its account exists: repeated failed logins can trip
 sshguard (pfSense) or auto-block (Synology) against its address.
@@ -173,8 +187,8 @@ release, and which CVE feed matches it. The built-in ones are the YAML files in 
 
 `plex` `homeassistant` `frigate` `unifi` `openwebui` `ollama` `npm` `mealie` (HTTP) ·
 `pihole` `proxmox` `pfsense` `dsm` `php` `nginx` `ubuntu` (SSH) · `docker` (any container) · `manual` ·
-`ha-update` `ha-device` `pfsense-ha` `blueiris-ha` (from Home Assistant) ·
-`proxmox-probe` `pihole-probe` `pihole-docker-probe` `frigate-probe` `ubuntu-probe` `ik-llama` (through the host scripts).
+`ha-update` `ha-device` (from Home Assistant) ·
+`proxmox-probe` `pihole-probe` `pihole-docker-probe` `frigate-probe` `ubuntu-probe` (through the host scripts).
 
 **Your own presets** go in a `presets` folder next to `config.yaml` (`config/presets/*.yaml`). They are read
 at the start of every check, on top of the built-in ones, so no rebuild or restart is needed. Each file is a
@@ -245,7 +259,7 @@ Use `{name: python, cve: false}` where a distribution patches a package without 
 latest version from one of Home Assistant's update entities; `preset: ha-device` reads the `sw_version` of the
 device an entity belongs to (needs an admin token). Both use the Home Assistant url and token from `settings`.
 Some integrations only read a device's version when they load. With `reload_when_outdated: true` on the detect
-block (the `blueiris-ha` preset sets it), What's Out of Date reloads the integration when the item looks out of date and
+block, What's Out of Date reloads the integration when the item looks out of date and
 reads the version again: at most once a day on scheduled checks, and always on a manual re-check. A reload
 briefly resets that integration's entities.
 
@@ -311,12 +325,20 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
 - NVD analysis can lag a disclosure by days. The latest-version column is the faster signal for a fresh fix.
 - CVEs in bundled components (the PHP or nginx inside an appliance) are not attributed to the appliance.
   Track the component as its own item where it matters.
+- **Packages from a Linux distribution look worse than they are.** Ubuntu, Debian and others fix security
+  bugs in the Python, OpenSSL, nginx or PHP they package without changing the upstream version number. A host
+  tool can therefore show as several patch releases behind, with CVEs listed against it, when the distribution
+  has already fixed them. For those, trust the distribution's own updates (`apt list --upgradable`) over this
+  column, and set `{name: python, cve: false}` on the component to stop the false alarms. The end-of-life date
+  is still worth watching: it is the upstream project's, and the distribution's support for its own package
+  ends with the OS release. Tools inside official container images (`python:3.13`, `node:22`) are upstream
+  builds, so their versions and CVEs can be taken at face value.
 - A CVE can match the version and still not apply, because NVD matches on product and version only. For
   example, the app's own Python component ships with CVE-2026-3087 ignored (at the time of writing): it
   affects Python on Windows only, and the container runs Linux. Dismiss a case like this with `ignore_cves`
   on the item, giving a reason. It stays visible in the item's panel, marked Ignored, and an ignore applies
   to that one item only: the same CVE is still reported for anything else you track.
-- No CVE source is set for Mealie, Blue Iris, or containers tracked by digest.
+- No CVE source is set for Mealie, or for containers tracked by digest.
 
 ## Configuration mistakes
 

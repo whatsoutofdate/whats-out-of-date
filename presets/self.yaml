@@ -1,14 +1,13 @@
 # What's Out of Date itself, read from inside its own container: nothing to set up, so it works on a
-# fresh install. The app is tracked by the commit its image was built from, against the main branch.
+# fresh install. A release image is compared with the newest release; the rolling `edge` image is tracked
+# by the commit it was built from, against the main branch.
 # Its components are the runtime and the libraries it depends on; any installed Python package can be
 # named here, and each is checked against PyPI for a newer release and OSV.dev for known CVEs.
 self:
   detect:
     type: self
   latest:
-    type: github_commits
-    repo: whatsoutofdate/whats-out-of-date
-    branch: main
+    type: self
   link: https://github.com/whatsoutofdate/whats-out-of-date
   components:
     - name: python
