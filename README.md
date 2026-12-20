@@ -1,4 +1,4 @@
-# PatchWatch
+# What's Out of Date
 
 A small self-hosted web service that, for each thing you run at home (or anywhere else):
 
@@ -14,16 +14,16 @@ Python/FastAPI, SQLite, one container. No agents on the monitored hosts.
 ## Install (any Docker host)
 
 ```bash
-git clone <this repository> /opt/patchwatch && cd /opt/patchwatch
+git clone https://github.com/whatsoutofdate/whats-out-of-date.git /opt/whats-out-of-date && cd /opt/whats-out-of-date
 cp .env.example .env && nano .env                   # time zone; tokens can go here or on the settings page
 mkdir -p config/ssh data
-ssh-keygen -t ed25519 -N "" -C patchwatch -f config/ssh/id_ed25519
+ssh-keygen -t ed25519 -N "" -C wood -f config/ssh/id_ed25519
 cp config/config.example.yaml config/config.yaml
 nano config/config.yaml                             # your items and notification targets
 docker compose up -d --build
 ```
 
-Dashboard: `http://<docker-host>:8099` (shown as `patchwatch.lan` below). To serve it over HTTPS, put any reverse
+Dashboard: `http://<docker-host>:8099` (shown as `wood.lan` below). To serve it over HTTPS, put any reverse
 proxy in front of port 8099.
 
 The first check starts a minute after the container does, then every 6 hours. That first run only pushes
@@ -31,11 +31,11 @@ for actively exploited CVEs, so it does not page you for every old finding.
 
 ## Login
 
-PatchWatch always asks you to sign in, and there is no default password. On its first start it creates the
+What's Out of Date always asks you to sign in, and there is no default password. On its first start it creates the
 user `admin` with a generated password and prints it once to the log:
 
 ```bash
-docker logs patchwatch 2>&1 | grep -B2 -A3 "password:"
+docker logs wood 2>&1 | grep -B2 -A3 "password:"
 ```
 
 User names are not case sensitive (`Admin` works too); passwords are. Only salted hashes are stored, in
@@ -44,9 +44,9 @@ User names are not case sensitive (`Admin` works too); passwords are. Only salte
 **Lost it?** Replace it from the Docker host. It takes effect at once, with no restart:
 
 ```bash
-docker exec patchwatch python -m app.password                  # new generated password for admin
-docker exec -it patchwatch python -m app.password --set        # type your own
-docker exec patchwatch python -m app.password --user sam       # for another account
+docker exec wood python -m app.password                  # new generated password for admin
+docker exec -it wood python -m app.password --set        # type your own
+docker exec wood python -m app.password --user sam       # for another account
 ```
 
 If the account does not exist it is created as an admin, so this always gets you back in.
@@ -58,7 +58,7 @@ dashboard and start checks, and nothing else.
 shown once when it is created, and can be revoked. Send it with each request:
 
 ```bash
-curl -H "Authorization: Bearer pw_..." http://patchwatch.lan:8099/api/summary
+curl -H "Authorization: Bearer wood_..." http://wood.lan:8099/api/summary
 ```
 
 A viewer key can read everything and start checks; an admin key can also change settings. Scripts can use
@@ -68,10 +68,10 @@ Settings in `.env`:
 
 | Setting | Effect |
 |---|---|
-| `PW_AUTH=` (empty, the default) | Accounts as described above |
-| `PW_AUTH=user:password` | Adds one admin account with fixed credentials, and no password is generated |
-| `PW_AUTH=off` | No login at all: everyone is an admin. Only for use behind a reverse proxy that has its own |
-| `PW_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without signing in, for things that cannot send an API key. They list the name of every tracked item and whether it is out of date |
+| `WOOD_AUTH=` (empty, the default) | Accounts as described above |
+| `WOOD_AUTH=user:password` | Adds one admin account with fixed credentials, and no password is generated |
+| `WOOD_AUTH=off` | No login at all: everyone is an admin. Only for use behind a reverse proxy that has its own |
+| `WOOD_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without signing in, for things that cannot send an API key. They list the name of every tracked item and whether it is out of date |
 
 `/healthz` and `/badge.svg` (a count such as "3 updates") never need a login. Ten wrong passwords or keys from
 one address within ten minutes lock that address out for a minute.
@@ -91,32 +91,32 @@ one address within ten minutes lock that address out for a minute.
 The settings page writes to the `config` folder. To make that impossible, mount it read-only
 (`./config:/config:ro` in `docker-compose.yml`) and edit the files by hand, as before.
 
-Whoever can edit the configuration decides which commands PatchWatch runs over SSH and where it sends its
+Whoever can edit the configuration decides which commands What's Out of Date runs over SSH and where it sends its
 tokens, so give the admin role, and admin API keys, only to people and tools you would give that to.
 
 ## Read-only SSH user
 
-Items detected over SSH log in as `patchwatch` with `config/ssh/id_ed25519.pub`. Host keys are pinned on first
+Items detected over SSH log in as `wood` with `config/ssh/id_ed25519.pub`. Host keys are pinned on first
 contact in `data/known_hosts`; a changed key is refused until you delete that host's line.
 
 | Host | Setup | Notes |
 |---|---|---|
-| Proxmox nodes, Pi-hole LXCs, Ubuntu | `adduser --disabled-password patchwatch`, put the public key in `~patchwatch/.ssh/authorized_keys` | No sudo needed for `pveversion`, `apt-cache policy`, `pihole -v` |
-| Docker hosts | as above, plus a sudoers line: `patchwatch ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker image inspect *` and `docker: "sudo -n /usr/bin/docker"` on the item | Avoids adding the user to the `docker` group, which is root-equivalent. Enough for `preset: docker`; for `components` in containers use the locked-down probe below |
+| Proxmox nodes, Pi-hole LXCs, Ubuntu | `adduser --disabled-password wood`, put the public key in `~wood/.ssh/authorized_keys` | No sudo needed for `pveversion`, `apt-cache policy`, `pihole -v` |
+| Docker hosts | as above, plus a sudoers line: `wood ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker image inspect *` and `docker: "sudo -n /usr/bin/docker"` on the item | Avoids adding the user to the `docker` group, which is root-equivalent. Enough for `preset: docker`; for `components` in containers use the locked-down probe below |
 | pfSense | System > User Manager: user with the key and the "User - System: Shell account access" privilege | `pfSense-upgrade -c` (latest version) needs an admin-group user; without it the installed version and CVEs still work |
 | Synology DSM | SSH only admits members of `administrators`; use a dedicated account and set `ssh.hosts.<ip>.user` | Only reads `/etc.defaults/VERSION` |
 
 ## Proxmox nodes: one locked-down command
 
-On Proxmox nodes PatchWatch does not get a shell. `host-scripts/` holds the two scripts installed on each node:
+On Proxmox nodes What's Out of Date does not get a shell. `host-scripts/` holds the two scripts installed on each node:
 
-- `/usr/local/sbin/patchwatch-probe` (root-owned): a fixed list of read-only probes (`pve-version`,
+- `/usr/local/sbin/wood-probe` (root-owned): a fixed list of read-only probes (`pve-version`,
   `pve-candidate`, `pihole-version <ctid>`, `pihole-docker-version <ctid> <container>`, `frigate-version <ctid>`,
   `docker-image <ctid> <container>`, `component <ctid> <container|-> <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
-- `/usr/local/bin/patchwatch-gate`: the forced command on the SSH key. It accepts only
-  `patchwatch-probe` plus up to four plain words and refuses everything else.
+- `/usr/local/bin/wood-gate`: the forced command on the SSH key. It accepts only
+  `wood-probe` plus up to four plain words and refuses everything else.
 
-The `patchwatch` user has no password, its `authorized_keys` is root-owned with `command=...,restrict`, and its
+The `wood` user has no password, its `authorized_keys` is root-owned with `command=...,restrict`, and its
 only sudo rule is the probe script. Items use `host:` = the node and `ctid:` = the container ID, with the
 `proxmox-probe`, `pihole-probe`, `pihole-docker-probe`, `frigate-probe` and `docker` presets. If a container
 moves to another node, change its `host:`. To add a probe, add a `case` branch to the script on each node.
@@ -126,11 +126,11 @@ moves to another node, change its `host:`. To add a probe, add a `case` branch t
 A plain Linux or Docker host can be locked down the same way, which is the safer choice for Docker hosts:
 reading versions inside containers needs `docker exec`, and a shell account allowed to run that is as good as root.
 
-1. Install `host-scripts/patchwatch-host-probe` as `/usr/local/sbin/patchwatch-probe` (root-owned, mode 755) and
-   `host-scripts/patchwatch-gate` as `/usr/local/bin/patchwatch-gate`.
-2. Give the `patchwatch` user one sudo rule: `patchwatch ALL=(root) NOPASSWD: /usr/local/sbin/patchwatch-probe`.
-3. Put the key in a root-owned `authorized_keys` as `command="/usr/local/bin/patchwatch-gate",restrict ssh-ed25519 ...`.
-4. Tell PatchWatch the host answers probes instead of shell commands:
+1. Install `host-scripts/wood-host-probe` as `/usr/local/sbin/wood-probe` (root-owned, mode 755) and
+   `host-scripts/wood-gate` as `/usr/local/bin/wood-gate`.
+2. Give the `wood` user one sudo rule: `wood ALL=(root) NOPASSWD: /usr/local/sbin/wood-probe`.
+3. Put the key in a root-owned `authorized_keys` as `command="/usr/local/bin/wood-gate",restrict ssh-ed25519 ...`.
+4. Tell What's Out of Date the host answers probes instead of shell commands:
 
 ```yaml
 ssh:
@@ -148,7 +148,7 @@ version number, so the `ik-llama` preset compares the build's commit with the ne
 how many commits behind it is.
 
 Do not point SSH items at a host until its account exists: repeated failed logins can trip
-sshguard (pfSense) or auto-block (Synology) against PatchWatch's address.
+sshguard (pfSense) or auto-block (Synology) against its address.
 
 ## Presets
 
@@ -210,7 +210,7 @@ release in its branch, end of life and CVEs. Where that is depends on the item:
 |---|---|
 | `host` | on that host, over SSH |
 | `host` + `container` | in that Docker container (`docker exec`; set `docker: "sudo -n /usr/bin/docker"` if the SSH user needs sudo) |
-| `host` + `ctid` (+ `container`) | in that LXC on a Proxmox node, and in the Docker container inside it, through the node's `patchwatch-probe` |
+| `host` + `ctid` (+ `container`) | in that LXC on a Proxmox node, and in the Docker container inside it, through the node's `wood-probe` |
 
 On a host marked `probe: true` (see above) the first two go through its probe script instead of a shell.
 Names: `php nginx openresty node python openssl java mongodb mariadb postgres`,
@@ -224,7 +224,7 @@ Use `{name: python, cve: false}` where a distribution patches a package without 
 latest version from one of Home Assistant's update entities; `preset: ha-device` reads the `sw_version` of the
 device an entity belongs to (needs an admin token). Both use the Home Assistant url and token from `settings`.
 Some integrations only read a device's version when they load. With `reload_when_outdated: true` on the detect
-block (the `blueiris-ha` preset sets it), PatchWatch reloads the integration when the item looks out of date and
+block (the `blueiris-ha` preset sets it), What's Out of Date reloads the integration when the item looks out of date and
 reads the version again: at most once a day on scheduled checks, and always on a manual re-check. A reload
 briefly resets that integration's entities.
 
@@ -235,14 +235,14 @@ Finding the right CPE for something new: `GET /api/cpe-search?q=frigate` lists v
 
 ## Integrations
 
-**Homer** - PatchWatch answers like What's Up Docker, so Homer's built-in card works. The card cannot sign in,
-so it needs `PW_PUBLIC_STATUS=true` (see Login):
+**Homer** - What's Out of Date answers like What's Up Docker, so Homer's built-in card works. The card cannot sign in,
+so it needs `WOOD_PUBLIC_STATUS=true` (see Login):
 
 ```yaml
-- name: "PatchWatch"
+- name: "What's Out of Date"
   type: "WUD"
-  logo: "https://patchwatch.example.com/badge.svg"   # live badge: "2 exploited" / "5 CVEs" / "3 updates" / "up to date"
-  url: "https://patchwatch.example.com"
+  logo: "https://wood.example.com/badge.svg"   # live badge: "2 exploited" / "5 CVEs" / "3 updates" / "up to date"
+  url: "https://wood.example.com"
 ```
 
 **ntfy and webhooks** - set `NTFY_URL` (the topic address) or `WEBHOOK_URL` in `.env`; the `ntfy` and `webhook`
@@ -257,16 +257,16 @@ viewer API key under Settings > API keys:
 
 ```yaml
 rest:
-  - resource: http://patchwatch.lan:8099/api/summary
+  - resource: http://wood.lan:8099/api/summary
     headers:
-      Authorization: "Bearer pw_..."
+      Authorization: "Bearer wood_..."
     scan_interval: 900
     sensor:
-      - {name: "PatchWatch updates", value_template: "{{ value_json.outdated }}"}
-      - {name: "PatchWatch exploited CVEs", value_template: "{{ value_json.kev }}"}
+      - {name: "What's Out of Date updates", value_template: "{{ value_json.outdated }}"}
+      - {name: "What's Out of Date exploited CVEs", value_template: "{{ value_json.kev }}"}
 ```
 
-**Test the channels** (admin): `curl -u admin -X POST http://patchwatch.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
+**Test the channels** (admin): `curl -u admin -X POST http://wood.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
 
 ## API
 

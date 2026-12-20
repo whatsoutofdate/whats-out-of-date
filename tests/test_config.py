@@ -26,7 +26,7 @@ def test_builtin_presets_are_complete():
     assert all("extends" not in p for p in presets.values())
     # extends keeps the parent's other blocks
     assert presets["pihole-probe"]["cve"] == presets["pihole"]["cve"]
-    assert presets["pihole-probe"]["detect"]["command"] == "patchwatch-probe pihole-version {ctid}"
+    assert presets["pihole-probe"]["detect"]["command"] == "wood-probe pihole-version {ctid}"
 
 
 def test_user_presets_add_extend_and_replace(load):
@@ -118,9 +118,9 @@ def test_component_commands_follow_the_kind_of_host(load):
         "Shell: MariaDB": "sudo -n /usr/bin/docker exec web mariadb --version || sudo -n /usr/bin/docker exec web mysql --version",
         "Shell: Host OS": "cat /etc/os-release",
         "Bare: nginx": "nginx -v",
-        "Locked: PHP": "patchwatch-probe component web php",
-        "Locked: Host OS": "patchwatch-probe component - os",
-        "Pve: OpenResty": "patchwatch-probe component 104 web nginx",
-        "Pve: Host OS": "patchwatch-probe component 104 - os",
-        "Lxc: PHP": "patchwatch-probe component 103 - php",
+        "Locked: PHP": "wood-probe component web php",
+        "Locked: Host OS": "wood-probe component - os",
+        "Pve: OpenResty": "wood-probe component 104 web nginx",
+        "Pve: Host OS": "wood-probe component 104 - os",
+        "Lxc: PHP": "wood-probe component 103 - php",
     }

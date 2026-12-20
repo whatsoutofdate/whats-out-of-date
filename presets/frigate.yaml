@@ -1,4 +1,4 @@
-# Frigate NVR. frigate-probe reads it inside an LXC through the Proxmox node's patchwatch-probe.
+# Frigate NVR. frigate-probe reads it inside an LXC through the Proxmox node's wood-probe.
 frigate:
   detect:
     type: http
@@ -15,5 +15,5 @@ frigate-probe:
   detect:
     type: ssh
     host: '{host}'
-    command: 'patchwatch-probe frigate-version {ctid}'
+    command: 'wood-probe frigate-version {ctid}'
     regex: '([\d.]+)'

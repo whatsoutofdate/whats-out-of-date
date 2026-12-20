@@ -1,7 +1,7 @@
 services:
-  patchwatch:
+  wood:
     build: .
-    container_name: patchwatch
+    container_name: wood
     restart: unless-stopped
     ports:
       - "8099:8099"

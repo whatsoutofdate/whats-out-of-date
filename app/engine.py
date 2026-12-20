@@ -14,7 +14,7 @@ from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
 
-log = logging.getLogger("patchwatch")
+log = logging.getLogger("wood")
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -27,7 +27,12 @@ class Engine:
     def __init__(self, config_path: str, data_dir: str):
         self.config_path, self.data_dir = config_path, data_dir
         os.makedirs(data_dir, exist_ok=True)
-        self.db = DB(os.path.join(data_dir, "patchwatch.db"))
+        db_path, old = os.path.join(data_dir, "wood.db"), os.path.join(data_dir, "patchwatch.db")
+        if os.path.exists(old) and not os.path.exists(db_path):   # data from before the project was renamed
+            for tail in ("", "-wal", "-shm"):
+                if os.path.exists(old + tail):
+                    os.replace(old + tail, db_path + tail)
+        self.db = DB(db_path)
         self.lock = threading.Lock()
         self.progress = {"running": False, "done": 0, "total": 0, "item": ""}
         self.settings, self.ssh_cfg, self.items, self.config_error = {}, {}, [], ""
@@ -420,7 +425,7 @@ class Engine:
         events = self.db.q("SELECT * FROM events WHERE digested=0 ORDER BY id")
         base = self.settings.get("base_url", "")
         s = self.summary()
-        subject = (f"PatchWatch digest: {s['outdated']} updates, {s['cves']} CVEs"
+        subject = (f"What's Out of Date digest: {s['outdated']} updates, {s['cves']} CVEs"
                    + (f", {s['kev']} exploited" if s["kev"] else ""))
         sent = 0
         mail = self.channel("email")

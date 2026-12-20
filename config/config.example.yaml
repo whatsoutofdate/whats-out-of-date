@@ -1,10 +1,10 @@
-# PatchWatch configuration. Copy to config.yaml and edit. Re-read at the start of every check - no restart needed.
+# What's Out of Date configuration. Copy to config.yaml and edit. Re-read at the start of every check - no restart needed.
 # ${NAME} values come from the .env file next to docker-compose.yml.
 
 settings:
   check_interval_hours: 6          # versions; the container also checks ~1 min after it starts
   cve_interval_hours: 24           # CVE re-lookup for an unchanged version
-  base_url: http://patchwatch.lan:8099        # used for links in notifications
+  base_url: http://wood.lan:8099        # used for links in notifications
   github_token: ${GITHUB_TOKEN}    # optional; without it GitHub allows 60 requests/hour
   nvd_api_key: ${NVD_API_KEY}      # optional but free; without it each CVE lookup waits ~6 s
   notify:
@@ -39,11 +39,12 @@ settings:
 
 # Read-only SSH for things with no version API. One key, one low-privilege user per host.
 ssh:
-  user: patchwatch
+  user: wood
   key_file: /config/ssh/id_ed25519
+  # probe_command: patchwatch-probe   # only for hosts still running the probe scripts from before the rename
   hosts:
     {}                             # per-host overrides, e.g.  192.168.0.20: {user: pwatch, port: 2222}
-                                   # {probe: true} = the key is locked to host-scripts/patchwatch-host-probe
+                                   # {probe: true} = the key is locked to host-scripts/wood-host-probe
 
 # Every item: name, group, then either a preset (built-in, or your own in config/presets/; see README) or your own
 # detect / latest / cve blocks. Anything set on the item replaces that part of the preset.
@@ -66,7 +67,7 @@ items:
   #   latest: {type: github_release, repo: owner/repo}
   #   cve: "cpe:2.3:a:vendor:product:{version}:*:*:*:*:*:*:*"    # find it: /api/cpe-search?q=product
 
-  # ---- Read over SSH: the host needs the read-only patchwatch user first (README, "Read-only SSH user")
+  # ---- Read over SSH: the host needs the read-only wood user first (README, "Read-only SSH user")
   # - {name: Ubuntu server, group: Hosts, preset: ubuntu, host: 192.168.0.20}
   # - {name: Pi-hole, group: Network, preset: pihole, host: 192.168.0.2, link: "http://192.168.0.2/admin"}
   # - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
@@ -86,7 +87,7 @@ items:
   #   latest: {type: github_release, repo: bastienwirtz/homer}
   #   components: [os, host-os]
 
-  # ---- Proxmox: nodes and the LXCs on them, through the node's locked-down patchwatch-probe
+  # ---- Proxmox: nodes and the LXCs on them, through the node's locked-down wood-probe
   # (README, "Proxmox nodes"). host = the node, ctid = the container ID, container = a Docker container in it.
   # - {name: Proxmox pve1, group: Hosts, preset: proxmox-probe, host: 192.168.0.30, link: "https://192.168.0.30:8006"}
   # - name: Frigate

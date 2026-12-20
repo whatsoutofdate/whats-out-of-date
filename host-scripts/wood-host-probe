@@ -1,6 +1,6 @@
 #!/bin/sh
-# PatchWatch read-only probes for a plain Linux or Docker host (not a Proxmox node).
-# Install as /usr/local/sbin/patchwatch-probe, root-owned, with patchwatch-gate as the SSH key's
+# What's Out of Date read-only probes for a plain Linux or Docker host (not a Proxmox node).
+# Install as /usr/local/sbin/wood-probe, root-owned, with wood-gate as the SSH key's
 # forced command: the gate passes a probe name and up to three plain words, and this script runs
 # as root through one sudo rule. It takes a probe name from the fixed list below and, where
 # needed, a plain container name, and never passes anything to a shell.
@@ -13,7 +13,7 @@ export PATH
 IK_LLAMA_USER=
 IK_LLAMA_BIN=
 
-die() { echo "patchwatch-probe: $1" >&2; exit 2; }
+die() { echo "wood-probe: $1" >&2; exit 2; }
 args() { [ "$#" -eq 2 ] && [ "$1" -eq "$2" ] || die "wrong number of arguments"; }
 need_name() {
     case "$name" in ''|-*|*[!A-Za-z0-9_.-]*) die "bad container name" ;; esac

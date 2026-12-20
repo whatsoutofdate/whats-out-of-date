@@ -1,5 +1,5 @@
 # Software and operating systems read over SSH on a plain Linux host. ubuntu-probe is for a host whose key
-# is locked to host-scripts/patchwatch-host-probe.
+# is locked to host-scripts/wood-host-probe.
 php:
   detect:
     type: ssh
@@ -38,5 +38,5 @@ ubuntu-probe:
   detect:
     type: ssh
     host: '{host}'
-    command: patchwatch-probe os
+    command: wood-probe os
     os_release: true

@@ -9,7 +9,7 @@ import pytest
 
 from app import auth
 
-H = {"X-PatchWatch": "1"}     # what PatchWatch's own pages send with every request
+H = {"X-Wood": "1"}     # what its own pages send with every request
 STATUS = ["/api/summary", "/api/containers", "/api/v1/checks/"]
 CONFIG = "settings:\n  check_interval_hours: 6\nitems:\n  - {name: Thing, preset: manual}\n"
 
@@ -28,15 +28,15 @@ def web(tmp_path, monkeypatch, caplog):
         cfg.mkdir(exist_ok=True)
         if not (cfg / "config.yaml").exists():
             (cfg / "config.yaml").write_text(CONFIG)
-        monkeypatch.setenv("PW_CONFIG", str(cfg / "config.yaml"))
-        monkeypatch.setenv("PW_DATA", str(tmp_path / "data"))
-        monkeypatch.setenv("PW_SCHEDULER", "0")
-        for key in ("PW_AUTH", "PW_PUBLIC_STATUS", "MY_TOKEN"):
+        monkeypatch.setenv("WOOD_CONFIG", str(cfg / "config.yaml"))
+        monkeypatch.setenv("WOOD_DATA", str(tmp_path / "data"))
+        monkeypatch.setenv("WOOD_SCHEDULER", "0")
+        for key in ("WOOD_AUTH", "WOOD_PUBLIC_STATUS", "MY_TOKEN"):
             monkeypatch.delenv(key, raising=False)
         for key, value in env.items():
             monkeypatch.setenv(key, value)
         caplog.clear()
-        with caplog.at_level(logging.WARNING, logger="patchwatch.auth"):
+        with caplog.at_level(logging.WARNING, logger="wood.auth"):
             import app.main as main
             main = importlib.reload(main)
         found = re.search(r"password: (\S+)", caplog.text)
@@ -88,7 +88,7 @@ def test_the_cookie_is_marked_secure_behind_an_https_proxy(web):
     assert "secure" in r.headers["set-cookie"].lower()
 
 
-def test_a_browser_session_only_acts_on_requests_from_patchwatch_pages(web):
+def test_a_browser_session_only_acts_on_requests_from_its_own_pages(web):
     """Another site can make a signed-in browser send a request, but not add this header."""
     _, new, pw = web()
     c = signed_in(new, "admin", pw)
@@ -168,7 +168,7 @@ def test_api_keys(web):
     c = signed_in(new, "admin", pw)
     viewer = c.post("/api/keys", headers=H, json={"name": "HA sensor"}).json()
     admin = c.post("/api/keys", headers=H, json={"name": "agent", "role": "admin"}).json()
-    assert viewer["role"] == "viewer" and viewer["token"].startswith("pw_")
+    assert viewer["role"] == "viewer" and viewer["token"].startswith("wood_")
     listing = c.get("/api/keys")
     assert viewer["token"] not in listing.text and [k["name"] for k in listing.json()] == ["HA sensor", "agent"]
     k = new()
@@ -186,7 +186,7 @@ def test_api_keys(web):
 
 
 def test_status_endpoints_open_only_when_asked(web):
-    _, new, _ = web(PW_PUBLIC_STATUS="true")
+    _, new, _ = web(WOOD_PUBLIC_STATUS="true")
     c = new()
     for url in STATUS:
         assert c.get(url).status_code == 200, url
@@ -194,15 +194,15 @@ def test_status_endpoints_open_only_when_asked(web):
 
 
 def test_login_off_makes_everything_available(web):
-    main, new, pw = web(PW_AUTH="off")
+    main, new, pw = web(WOOD_AUTH="off")
     c = new()
     assert pw is None and c.get("/").status_code == 200 and c.get("/api/users").json() == []
     assert c.get("/api/me").json()["login"] is False
     assert c.put("/api/secrets/MY_TOKEN", json={"value": "x"}).status_code == 200
 
 
-def test_pw_auth_account_can_sign_in_on_the_page_but_not_change_its_password_there(web):
-    _, new, pw = web(PW_AUTH="boss:Fixed-password-1")
+def test_wood_auth_account_can_sign_in_on_the_page_but_not_change_its_password_there(web):
+    _, new, pw = web(WOOD_AUTH="boss:Fixed-password-1")
     assert pw is None
     c = signed_in(new, "Boss", "Fixed-password-1")
     assert c.get("/api/me").json()["can_change_password"] is False

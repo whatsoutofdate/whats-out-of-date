@@ -11,7 +11,7 @@ from .presets import OS_PRODUCTS
 from .util import jpath, to_date, vnorm, vtuple
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-UA = {"User-Agent": "patchwatch/1.0 (homelab version monitor)"}
+UA = {"User-Agent": "whats-out-of-date/1.0 (homelab version monitor)"}
 VERSION_TAG = re.compile(r"^v?\d+(\.\d+)+")
 
 
@@ -45,12 +45,23 @@ class SSHPool:
         self.clients = {}
         self.lock = threading.Lock()
 
+    def _spec(self, host) -> dict:
+        return {**self.cfg, **(self.cfg.get("hosts") or {}).get(host, {})}
+
+    def _command(self, host, command: str) -> str:
+        """Probe commands are sent as `wood-probe ...`. A host whose gate still expects another name
+        (scripts installed before the project was renamed) sets ssh.probe_command, or the same per host."""
+        name = str(self._spec(host).get("probe_command") or transport.PROBE)
+        if name != transport.PROBE and (command == transport.PROBE or command.startswith(transport.PROBE + " ")):
+            return name + command[len(transport.PROBE):]
+        return command
+
     def _client(self, host):
         import paramiko
 
         if host in self.clients:
             return self.clients[host]
-        spec = {**self.cfg, **(self.cfg.get("hosts") or {}).get(host, {})}
+        spec = self._spec(host)
         key_file = spec.get("key_file", "/config/ssh/id_ed25519")
         if not os.path.exists(key_file):
             raise RuntimeError(f"SSH key {key_file} not found")
@@ -65,7 +76,7 @@ class SSHPool:
         c = paramiko.SSHClient()
         c.load_host_keys(known)
         c.set_missing_host_key_policy(PinFirst())
-        c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=spec.get("user", "patchwatch"),
+        c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=spec.get("user", "wood"),
                   key_filename=key_file, timeout=10, banner_timeout=15, auth_timeout=15,
                   allow_agent=False, look_for_keys=False)
         self.clients[host] = c
@@ -73,7 +84,7 @@ class SSHPool:
 
     def run(self, host, command, timeout=30) -> str:
         with self.lock:
-            _, out, err = self._client(host).exec_command(command, timeout=timeout)
+            _, out, err = self._client(host).exec_command(self._command(host, command), timeout=timeout)
             text = out.read().decode(errors="replace")
             etext = err.read().decode(errors="replace")
             return text if text.strip() else etext
@@ -208,7 +219,7 @@ def _detect_docker(item, spec, ctx):
         # a host locked to a probe script (Proxmox node or Docker host) returns everything in one call
         out = ctx.ssh.run(spec["host"], probe).strip()
         if out.count("|") < 3:
-            raise ValueError(out[:160] or "no output from patchwatch-probe")
+            raise ValueError(out[:160] or "no output from wood-probe")
         image, image_id, label, digests = (p.strip() for p in out.split("|", 3))
     else:
         out = ctx.ssh.run(spec["host"], f"{docker} inspect --format '{transport.DOCKER_FORMAT}' {name}").strip()

@@ -29,7 +29,7 @@ class FakeSSH:
         self.sent.append(command)
         if "image inspect" in command:
             return "nginx@sha256:" + "b" * 64
-        tail = "|nginx@sha256:" + "c" * 64 if command.startswith("patchwatch-probe") else ""
+        tail = "|nginx@sha256:" + "c" * 64 if command.startswith("wood-probe") else ""
         return self.image + "|sha256:" + "a" * 64 + "|" + self.label + tail
 
 
@@ -63,11 +63,29 @@ def test_docker_latest_tag_falls_back_to_the_digest():
 
 def test_docker_on_probe_hosts_uses_one_probe_call():
     found, sent = detect({"host": "h", "container": "web"}, ssh_cfg={"hosts": {"h": {"probe": True}}})
-    assert sent == ["patchwatch-probe docker-image web"] and found["version"] == "c" * 12
+    assert sent == ["wood-probe docker-image web"] and found["version"] == "c" * 12
     found, sent = detect({"host": "h", "ctid": 104, "container": "web"})
-    assert sent == ["patchwatch-probe docker-image 104 web"]
+    assert sent == ["wood-probe docker-image 104 web"]
 
 
 def test_docker_rejects_odd_container_names():
     with pytest.raises(ValueError, match="bad container name"):
         detect({"host": "h", "container": "web; id"})
+
+
+def test_probe_command_can_keep_an_older_name_per_host_or_for_all():
+    from app.sources import SSHPool
+    pool = SSHPool({"probe_command": "patchwatch-probe", "hosts": {"new": {"probe_command": "wood-probe"}}}, ".")
+    assert pool._command("old", "wood-probe component 104 - php") == "patchwatch-probe component 104 - php"
+    assert pool._command("new", "wood-probe os") == "wood-probe os"
+    assert pool._command("old", "cat /etc/os-release") == "cat /etc/os-release"
+    assert SSHPool({}, ".")._command("any", "wood-probe os") == "wood-probe os"
+
+
+def test_data_from_before_the_rename_is_carried_over(tmp_path):
+    import sqlite3
+    from app.engine import Engine
+    sqlite3.connect(tmp_path / "patchwatch.db").execute("create table marker (x)").connection.commit()
+    Engine(str(tmp_path / "missing.yaml"), str(tmp_path))
+    assert not (tmp_path / "patchwatch.db").exists()
+    assert sqlite3.connect(tmp_path / "wood.db").execute("select name from sqlite_master where name='marker'").fetchone()

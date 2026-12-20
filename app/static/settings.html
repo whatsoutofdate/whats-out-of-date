@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings - PatchWatch</title>
+<title>Settings - What's Out of Date</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
 <style>
 :root{
@@ -95,7 +95,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 </head>
 <body>
 <header>
-  <h1>PatchWatch<span>Settings</span></h1>
+  <h1>What's Out of Date<span>Settings</span></h1>
   <div class="spacer"></div>
   <span id="who" style="color:var(--muted)"></span>
   <a class="btn" href="./">Dashboard</a>
@@ -108,7 +108,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
   <div id="roBanner" class="banner" style="display:none">The config folder is read-only, so changes cannot be saved from here. In <code>docker-compose.yml</code> change <code>./config:/config:ro</code> to <code>./config:/config</code> and recreate the container.</div>
   <div class="card">
     <h2>Configuration files</h2>
-    <p>What PatchWatch tracks and how it tells you. A file is checked before it is saved, and the version it replaces is kept in <code>data/config-backups</code>. Changes apply at once. Secrets are written as <code>${NAME}</code> here and given a value under Secrets.</p>
+    <p>What is tracked and how it tells you. A file is checked before it is saved, and the version it replaces is kept in <code>data/config-backups</code>. Changes apply at once. Secrets are written as <code>${NAME}</code> here and given a value under Secrets.</p>
     <div class="row">
       <div><label for="file">File</label><select id="file"></select></div>
       <button id="newPreset">New preset file</button>
@@ -193,7 +193,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 let me = null, loadedText = "", currentFile = "";
 
 async function api(url, method = "GET", body) {
-  const opt = {method, headers: {"X-PatchWatch": "1"}};
+  const opt = {method, headers: {"X-Wood": "1"}};
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch(url, opt);
   if (r.status === 401) { location.href = "login"; throw new Error("signed out"); }
@@ -345,7 +345,7 @@ $("#secSave").onclick = async () => {
 async function loadUsers() {
   const users = await api("api/users");
   $("#userRows").innerHTML = users.map(u => `<tr><td>${esc(u.name)}${u.name.toLowerCase() === me.name.toLowerCase() ? ' <span class="pill mute">you</span>' : ""}</td>
-    <td>${u.fixed ? '<span class="pill mute">Admin, set by PW_AUTH</span>' : `<select data-role="${esc(u.name)}" aria-label="Role of ${esc(u.name)}"><option value="viewer"${u.role === "viewer" ? " selected" : ""}>Viewer</option><option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option></select>`}</td>
+    <td>${u.fixed ? '<span class="pill mute">Admin, set by WOOD_AUTH</span>' : `<select data-role="${esc(u.name)}" aria-label="Role of ${esc(u.name)}"><option value="viewer"${u.role === "viewer" ? " selected" : ""}>Viewer</option><option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option></select>`}</td>
     <td class="act">${u.fixed ? "" : `<button data-reset="${esc(u.name)}">New password</button><button class="danger" data-del="${esc(u.name)}">Delete</button>`}</td></tr>`).join("");
 }
 const shown = (name, password) => `<b>Password for ${esc(name)}</b> - shown once, copy it now:<div class="mono" style="margin-top:6px">${esc(password)}</div>`;
@@ -411,10 +411,10 @@ $("#logout").onclick = async () => { if (!leaveEditor()) return; loadedText = $(
 
 (async () => {
   me = await api("api/me");
-  $("#who").textContent = me.login ? `${me.name} (${me.role})` : "Login is off (PW_AUTH=off)";
+  $("#who").textContent = me.login ? `${me.name} (${me.role})` : "Login is off (WOOD_AUTH=off)";
   $("#pwUser").value = me.name;
   if (!me.login) $("#logout").style.display = "none";
-  if (!me.can_change_password) { $("#pwForm").style.display = "none"; $("#pwNote").textContent = me.login ? "This account's password is set by PW_AUTH in the container's environment, so it is changed there." : "There are no passwords while the login is off."; }
+  if (!me.can_change_password) { $("#pwForm").style.display = "none"; $("#pwNote").textContent = me.login ? "This account's password is set by WOOD_AUTH in the container's environment, so it is changed there." : "There are no passwords while the login is off."; }
   const tabs = TABS.filter(t => me.role === "admin" || !t[2]);
   $("#tabs").innerHTML = tabs.map(t => `<button data-t="${t[0]}">${t[1]}</button>`).join("");
   $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };

@@ -107,7 +107,7 @@ def push_text(events: list):
     lines = [e["title"] for e in ordered[:8]]
     if len(ordered) > 8:
         lines.append(f"... and {len(ordered) - 8} more")
-    return "PatchWatch: " + ", ".join(bits), "\n".join(lines)
+    return "What's Out of Date: " + ", ".join(bits), "\n".join(lines)
 
 
 def digest_push(items: list, cves_by_item: dict) -> str:
@@ -186,5 +186,5 @@ def digest_bodies(items: list, cves_by_item: dict, events: list, base_url: str):
     section("Could not be checked", [f"{i['name']}: {i['detect_error']}" for i in items if i["detect_error"]])
     if base_url:
         text.append(base_url)
-        html.append(f"<p><a href='{escape(base_url)}'>Open PatchWatch</a></p>")
+        html.append(f"<p><a href='{escape(base_url)}'>Open What's Out of Date</a></p>")
     return "\n".join(text), "<div style='font-family:sans-serif;font-size:14px'>" + "".join(html) + "</div>"

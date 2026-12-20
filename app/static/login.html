@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in - PatchWatch</title>
+<title>Sign in - What's Out of Date</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
 <style>
 :root{
@@ -39,12 +39,12 @@ code{font-family:var(--mono);font-size:12px}
 </head>
 <body>
 <form id="f" autocomplete="on">
-  <h1>PatchWatch</h1>
+  <h1>What's Out of Date</h1>
   <div class="field"><label for="user">User name</label><input type="text" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></div>
   <div class="field"><label for="password">Password</label><input type="password" id="password" name="password" autocomplete="current-password" required></div>
   <button class="primary" id="go">Sign in</button>
   <div class="msg bad" id="msg" role="alert"></div>
-  <p>First time? The user is <code>admin</code> and the password was printed once in the container log. Lost it: <code>docker exec patchwatch python -m app.password</code></p>
+  <p>First time? The user is <code>admin</code> and the password was printed once in the container log. Lost it: <code>docker exec wood python -m app.password</code></p>
 </form>
 <script>
 const $ = s => document.querySelector(s);
@@ -52,11 +52,11 @@ $("#f").addEventListener("submit", async e => {
   e.preventDefault();
   $("#go").disabled = true; $("#msg").textContent = "";
   try {
-    const r = await fetch("api/login", {method: "POST", headers: {"Content-Type": "application/json", "X-PatchWatch": "1"},
+    const r = await fetch("api/login", {method: "POST", headers: {"Content-Type": "application/json", "X-Wood": "1"},
       body: JSON.stringify({user: $("#user").value, password: $("#password").value})});
     if (r.ok) { location.href = "./"; return; }
     $("#msg").textContent = (await r.json().catch(() => ({}))).detail || "Could not sign in.";
-  } catch (err) { $("#msg").textContent = "Could not reach PatchWatch."; }
+  } catch (err) { $("#msg").textContent = "Could not reach What's Out of Date."; }
   $("#go").disabled = false; $("#password").select();
 });
 </script>

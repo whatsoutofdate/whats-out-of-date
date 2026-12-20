@@ -17,7 +17,7 @@ import os
 
 import yaml
 
-BUILTIN_DIR = os.environ.get("PW_PRESETS") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "presets")
+BUILTIN_DIR = os.environ.get("WOOD_PRESETS") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "presets")
 
 
 def _read_dir(folder: str) -> dict:

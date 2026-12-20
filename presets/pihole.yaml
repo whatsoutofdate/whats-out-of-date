@@ -1,4 +1,4 @@
-# Pi-hole: over SSH on its own host, or through a Proxmox node's patchwatch-probe when it runs in an LXC
+# Pi-hole: over SSH on its own host, or through a Proxmox node's wood-probe when it runs in an LXC
 # (pihole-probe) or in a Docker container inside an LXC (pihole-docker-probe).
 pihole:
   detect:
@@ -17,7 +17,7 @@ pihole-probe:
   detect:
     type: ssh
     host: '{host}'
-    command: 'patchwatch-probe pihole-version {ctid}'
+    command: 'wood-probe pihole-version {ctid}'
     regex: 'Core version is v?([\d.]+)'
 
 pihole-docker-probe:
@@ -25,5 +25,5 @@ pihole-docker-probe:
   detect:
     type: ssh
     host: '{host}'
-    command: 'patchwatch-probe pihole-docker-version {ctid} {container}'
+    command: 'wood-probe pihole-docker-version {ctid} {container}'
     regex: 'Core version is v?([\d.]+)'

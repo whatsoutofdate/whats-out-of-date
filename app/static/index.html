@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PatchWatch</title>
+<title>What's Out of Date</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
 <style>
 :root{
@@ -98,7 +98,7 @@ aside a,td a{color:var(--info);text-decoration:none}
 <body>
 <div id="prog"><i></i></div>
 <header>
-  <h1>PatchWatch<span id="last"></span></h1>
+  <h1>What's Out of Date<span id="last"></span></h1>
   <div class="spacer"></div>
   <div id="progLabel"><span id="progText"></span><span class="track"><i></i></span></div>
   <button id="checkBtn" class="primary">Check now</button>
@@ -134,7 +134,7 @@ let fastUntil = 0, wasRunning = false, doneTimer = null;
 // Progress for a full check or a single item (with its components): a bar across the top of the page,
 // a counter beside the Check now button, and the same counter on the panel's Re-check button.
 async function api(url, opt = {}) {   // our own requests carry this header; a signed-out session goes to the login page
-  const r = await fetch(url, {...opt, headers: {"X-PatchWatch": "1", ...(opt.headers || {})}});
+  const r = await fetch(url, {...opt, headers: {"X-Wood": "1", ...(opt.headers || {})}});
   if (r.status === 401) { location.href = "login"; throw new Error("signed out"); }
   return r;
 }

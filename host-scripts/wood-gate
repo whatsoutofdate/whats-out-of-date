@@ -1,0 +1,15 @@
+#!/bin/sh
+# Forced command for the What's Out of Date SSH key: the only thing this key can do is
+# run wood-probe with up to four plain-word arguments. Used on Proxmox nodes (with
+# wood-probe) and on plain Linux or Docker hosts (with wood-host-probe).
+set -eu
+cmd=${SSH_ORIGINAL_COMMAND:-}
+case "$cmd" in
+    ''|*[!A-Za-z0-9_.\ -]*) echo "wood: command not allowed" >&2; exit 126 ;;
+esac
+set -f
+# shellcheck disable=SC2086
+set -- $cmd
+[ "$#" -ge 2 ] && [ "$#" -le 5 ] && [ "$1" = "wood-probe" ] || { echo "wood: command not allowed" >&2; exit 126; }
+shift
+exec sudo -n /usr/local/sbin/wood-probe "$@"

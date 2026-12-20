@@ -4,13 +4,13 @@ Accounts and API keys live in <data>/auth.json; passwords and keys are stored on
 There is never a default password: when no account exists, the first start creates `admin` with a
 generated password and prints it once to the log. `python -m app.password` replaces a lost one.
 
-A request is recognised by, in order: an API key (Authorization: Bearer pw_..., or X-API-Key),
+A request is recognised by, in order: an API key (Authorization: Bearer wood_..., or X-API-Key),
 user:password (HTTP Basic, for scripts), or the session cookie set by the login page.
 
 Roles: an admin can do everything; a viewer can look and start checks, nothing else.
 User names are not case sensitive. Passwords are.
 
-PW_AUTH in the environment:
+WOOD_AUTH in the environment:
   off              no login at all: everyone is an admin (only behind a proxy that has its own login)
   user:password    one extra admin account with fixed credentials (a bare password means user admin)
 """
@@ -26,14 +26,14 @@ import threading
 import time
 from dataclasses import dataclass
 
-log = logging.getLogger("patchwatch.auth")
+log = logging.getLogger("wood.auth")
 USER = "admin"
 ROLES = ("admin", "viewer")
 OFF = ("off", "none", "disabled", "false", "no")
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o, 1/l/i: it is read from a log and typed by hand
 MAX_FAILURES, WINDOW, LOCKOUT = 10, 600, 60   # wrong passwords from one address, seconds, seconds
 SESSION_DAYS = 14
-COOKIE = "pw_session"
+COOKIE = "wood_session"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 MIN_PASSWORD = 10
 
@@ -80,15 +80,15 @@ class Auth:
         self.off = env.lower() in OFF
         self.fixed = None
         if self.off:
-            log.warning("PW_AUTH=off: the dashboard and API have no login")
+            log.warning("WOOD_AUTH=off: the dashboard and API have no login")
         elif env:
             user, sep, password = env.partition(":")
             self.fixed = (user, password) if sep else (USER, env)
         if bootstrap and not self.off and not self.fixed and not self._read()["users"]:
             password = self.add_user(USER, "admin")
-            log.warning("\n" + "=" * 62 + "\n  PatchWatch login - shown once, it is not stored anywhere\n"
+            log.warning("\n" + "=" * 62 + "\n  What's Out of Date login - shown once, it is not stored anywhere\n"
                         f"      user:     {USER}\n      password: {password}\n"
-                        "  New one: docker exec patchwatch python -m app.password\n" + "=" * 62)
+                        "  New one: docker exec wood python -m app.password\n" + "=" * 62)
 
     # ------------------------------------------------------------ the file
     def _stamp(self):
@@ -228,7 +228,7 @@ class Auth:
         return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 
     def _session_user(self, name: str):
-        """The account a session belongs to; the PW_AUTH account is bound to its fixed password."""
+        """The account a session belongs to; the WOOD_AUTH account is bound to its fixed password."""
         if self.fixed and self.fixed[0].casefold() == str(name).casefold():
             return {"name": self.fixed[0], "role": "admin", "hash": hashlib.sha256(self.fixed[1].encode()).hexdigest()}
         return self._user(name)
@@ -269,7 +269,7 @@ class Auth:
                 raise ValueError("give the key a name of up to 60 characters, e.g. what will use it")
             if role not in ROLES:
                 raise ValueError("role must be admin or viewer")
-            token = "pw_" + secrets.token_urlsafe(32)
+            token = "wood_" + secrets.token_urlsafe(32)
             key = {"id": secrets.token_hex(4), "name": name, "role": role, "hash": _key_hash(token),
                    "created": _now(), "last_used": ""}
             data = self._read()

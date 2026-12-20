@@ -1,13 +1,13 @@
 #!/bin/sh
-# PatchWatch read-only probes for a Proxmox node.
-# Runs as root through sudo for the patchwatch user. It takes a probe name from the
+# What's Out of Date read-only probes for a Proxmox node.
+# Runs as root through sudo for the wood user. It takes a probe name from the
 # fixed list below, optionally a numeric container ID and a plain container name,
 # and never passes anything to a shell.
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-die() { echo "patchwatch-probe: $1" >&2; exit 2; }
+die() { echo "wood-probe: $1" >&2; exit 2; }
 args() { [ "$#" -eq 2 ] && [ "$1" -eq "$2" ] || die "wrong number of arguments"; }
 need_ct() {
     case "$ctid" in ''|*[!0-9]*) die "container ID must be numeric" ;; esac

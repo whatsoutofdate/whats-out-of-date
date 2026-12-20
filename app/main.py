@@ -20,14 +20,14 @@ from .util import env_names
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 HERE = os.path.dirname(__file__)
-engine = Engine(os.environ.get("PW_CONFIG", "/config/config.yaml"), os.environ.get("PW_DATA", "/data"))
-auth = Auth(engine.data_dir, os.environ.get("PW_AUTH", ""))  # see auth.py: generated password unless PW_AUTH says otherwise
+engine = Engine(os.environ.get("WOOD_CONFIG", "/config/config.yaml"), os.environ.get("WOOD_DATA", "/data"))
+auth = Auth(engine.data_dir, os.environ.get("WOOD_AUTH", ""))  # see auth.py: generated password unless WOOD_AUTH says otherwise
 files = configfiles.Files(engine.config_path, engine.data_dir)
 OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login"}
 # Read-only status for a Homer card or a Home Assistant sensor. They name every tracked item, so they
-# need a login or an API key too, unless PW_PUBLIC_STATUS=true.
+# need a login or an API key too, unless WOOD_PUBLIC_STATUS=true.
 STATUS_PATHS = {"/api/containers", "/api/v1/checks/", "/api/summary"}
-PUBLIC_STATUS = os.environ.get("PW_PUBLIC_STATUS", "").strip().lower() in ("1", "true", "yes", "on")
+PUBLIC_STATUS = os.environ.get("WOOD_PUBLIC_STATUS", "").strip().lower() in ("1", "true", "yes", "on")
 if PUBLIC_STATUS:
     OPEN_PATHS |= STATUS_PATHS
 PAGES = {"/", "/settings"}
@@ -38,12 +38,12 @@ ADMIN_ONLY_READS = ("/api/users", "/api/keys", "/api/config", "/api/secrets")
 
 @asynccontextmanager
 async def lifespan(app):
-    if os.environ.get("PW_SCHEDULER", "1") == "1":
+    if os.environ.get("WOOD_SCHEDULER", "1") == "1":
         threading.Thread(target=engine.run_forever, daemon=True).start()
     yield
 
 
-app = FastAPI(title="PatchWatch", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="What's Out of Date", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 
 
@@ -67,10 +67,10 @@ async def gate(request: Request, call_next):
         if method == "GET" and path in PAGES:
             return RedirectResponse("login", status_code=303)
         return JSONResponse({"detail": "Sign in, or send an API key as 'Authorization: Bearer <key>'."}, status_code=401)
-    if who.via == "session" and method not in ("GET", "HEAD") and request.headers.get("x-patchwatch") != "1":
-        # a browser session only acts on requests made by PatchWatch's own pages, which add this header;
+    if who.via == "session" and method not in ("GET", "HEAD") and request.headers.get("x-wood") != "1":
+        # a browser session only acts on requests made by its own pages, which add this header;
         # another site cannot, so it cannot use a signed-in browser to change things
-        return JSONResponse({"detail": "Missing X-PatchWatch header."}, status_code=403)
+        return JSONResponse({"detail": "Missing X-Wood header."}, status_code=403)
     if not who.admin:
         reading = method in ("GET", "HEAD") and not path.startswith(ADMIN_ONLY_READS)
         if not reading and not VIEWER_MAY.match(path):
@@ -419,16 +419,16 @@ def test_channel(channel: str):
     try:
         if channel == "home_assistant":
             for target in engine.ha_targets():
-                notify.ha_notify(target, "PatchWatch", f"Test notification - {target['service']} works.",
+                notify.ha_notify(target, "What's Out of Date", f"Test notification - {target['service']} works.",
                                  engine.settings.get("base_url", ""))
         elif channel == "email":
-            notify.send_email(n["email"], "PatchWatch test", "Test message - this channel works.")
+            notify.send_email(n["email"], "What's Out of Date test", "Test message - this channel works.")
         elif channel in ("ntfy", "webhook"):
             targets = engine.targets(channel)
             if not targets:
                 raise HTTPException(400, f"notify.{channel} is not configured")
             for target in targets:
-                getattr(notify, channel)(target, "PatchWatch", "Test notification - this channel works.",
+                getattr(notify, channel)(target, "What's Out of Date", "Test notification - this channel works.",
                                          engine.settings.get("base_url", ""))
         elif channel == "digest":
             engine.send_digest()
@@ -446,7 +446,7 @@ def test_channel(channel: str):
 @app.get("/api/containers")
 def wud_compatible():
     """Same shape as What's Up Docker's API, so Homer's built-in WUD card shows
-    '<tracked> running, <n> update(s)' for PatchWatch."""
+    '<tracked> running, <n> update(s)' for What's Out of Date."""
     return JSONResponse([{"id": i["id"], "name": i["name"], "updateAvailable": i["status"] == "outdated"}
                          for i in engine.list_items() if not i["parent"]], headers={"Cache-Control": "no-store"})
 

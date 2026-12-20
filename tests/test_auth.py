@@ -17,7 +17,7 @@ def basic(user, pw):
 
 def first_run(tmp_path, caplog, env=""):
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="patchwatch.auth"):
+    with caplog.at_level(logging.WARNING, logger="wood.auth"):
         a = Auth(str(tmp_path), env)
     found = re.search(r"password: (\S+)", caplog.text)
     return a, found.group(1) if found else None
@@ -80,7 +80,7 @@ def test_the_single_account_file_of_the_first_release_still_works(tmp_path):
     assert a.identify(authorization=basic("Admin", "old-password-1"))[1].role == "admin"
 
 
-def test_pw_auth_adds_a_fixed_admin_and_generates_nothing(tmp_path, caplog):
+def test_wood_auth_adds_a_fixed_admin_and_generates_nothing(tmp_path, caplog):
     a, printed = first_run(tmp_path, caplog, "Sean:S3cret:with:colons")
     assert printed is None and not (tmp_path / "auth.json").exists()
     assert a.identify(authorization=basic("sean", "S3cret:with:colons"))[1].admin
@@ -97,7 +97,7 @@ def test_explicit_opt_out_makes_everyone_an_admin(tmp_path, value):
     assert code == 200 and who.admin and not (tmp_path / "auth.json").exists()
 
 
-def test_an_empty_pw_auth_is_not_an_opt_out(tmp_path, caplog):
+def test_an_empty_wood_auth_is_not_an_opt_out(tmp_path, caplog):
     a, pw = first_run(tmp_path, caplog, "")
     assert pw and status(a) == 401
 
@@ -118,7 +118,7 @@ def test_repeated_wrong_passwords_lock_that_address_out(tmp_path, caplog, monkey
 def test_wrong_api_keys_and_login_attempts_count_towards_the_lockout(tmp_path, caplog):
     a, pw = first_run(tmp_path, caplog)
     for _ in range(auth.MAX_FAILURES // 2):
-        a.identify(authorization="Bearer pw_guess", client="c")
+        a.identify(authorization="Bearer wood_guess", client="c")
         a.login("admin", "guess", "c")
     assert status(a, authorization=basic("admin", pw), client="c") == 429
 
@@ -204,7 +204,7 @@ def test_api_keys_are_shown_once_stored_hashed_and_revocable(tmp_path, caplog):
     a, _ = first_run(tmp_path, caplog)
     made = a.add_key("Home Assistant sensor", "viewer")
     token = made["token"]
-    assert token.startswith("pw_") and len(token) > 40 and token not in (tmp_path / "auth.json").read_text()
+    assert token.startswith("wood_") and len(token) > 40 and token not in (tmp_path / "auth.json").read_text()
     assert a.identify(authorization="Bearer " + token)[1] == auth.Identity("Home Assistant sensor", "viewer", "key")
     assert a.identify(api_key=token)[1].via == "key"
     listed = a.keys()
@@ -222,10 +222,10 @@ def test_api_keys_are_shown_once_stored_hashed_and_revocable(tmp_path, caplog):
 # ---------------------------------------------------------------- the reset command
 
 def run_cli(tmp_path, monkeypatch, capsys, args, env=None):
-    monkeypatch.setenv("PW_DATA", str(tmp_path))
-    monkeypatch.delenv("PW_AUTH", raising=False)
+    monkeypatch.setenv("WOOD_DATA", str(tmp_path))
+    monkeypatch.delenv("WOOD_AUTH", raising=False)
     if env:
-        monkeypatch.setenv("PW_AUTH", env)
+        monkeypatch.setenv("WOOD_AUTH", env)
     code = password.main(args)
     out = capsys.readouterr()
     found = re.search(r"password: (\S+)", out.out)
@@ -269,4 +269,4 @@ def test_reset_command_with_a_typed_password(tmp_path, capsys, monkeypatch):
 
 def test_reset_command_explains_when_the_login_is_off(tmp_path, capsys, monkeypatch):
     code, _, out = run_cli(tmp_path, monkeypatch, capsys, [], env="off")
-    assert code == 1 and "PW_AUTH" in out.err and not (tmp_path / "auth.json").exists()
+    assert code == 1 and "WOOD_AUTH" in out.err and not (tmp_path / "auth.json").exists()
