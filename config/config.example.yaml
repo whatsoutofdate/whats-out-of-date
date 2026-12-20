@@ -1,0 +1,90 @@
+# PatchWatch configuration. Copy to config.yaml and edit. Re-read at the start of every check - no restart needed.
+# ${NAME} values come from the .env file next to docker-compose.yml.
+
+settings:
+  check_interval_hours: 6          # versions; the container also checks ~1 min after it starts
+  cve_interval_hours: 24           # CVE re-lookup for an unchanged version
+  base_url: http://patchwatch.lan:8099        # used for links in notifications
+  github_token: ${GITHUB_TOKEN}    # optional; without it GitHub allows 60 requests/hour
+  nvd_api_key: ${NVD_API_KEY}      # optional but free; without it each CVE lookup waits ~6 s
+  notify:
+    # Both channels are optional: delete a block you do not use.
+    home_assistant:                # also the source for the ha-update / ha-device presets
+      url: http://homeassistant.lan:8123
+      token: ${HA_TOKEN}
+      targets:                                 # event names: kev, critical, high, cve, release, updated, eol
+        - {service: notify.mobile_app_my_phone, events: [kev, critical, release, eol]}
+      digest: "mon 07:30"                      # weekly summary to the first target (or digest_service)
+    email:
+      host: ${SMTP_HOST}
+      port: 587
+      username: ${SMTP_USER}
+      password: ${SMTP_PASSWORD}
+      from: ${SMTP_FROM}
+      to: ${SMTP_TO}
+      digest: "mon 07:30"          # or "daily 07:30"; container local time (TZ in .env)
+      immediate: [kev]             # mail straight away for CVEs known to be exploited
+
+# Read-only SSH for things with no version API. One key, one low-privilege user per host.
+ssh:
+  user: patchwatch
+  key_file: /config/ssh/id_ed25519
+  hosts:
+    {}                             # per-host overrides, e.g.  192.168.0.20: {user: pwatch, port: 2222}
+
+# Every item: name, group, then either a preset (see README for the list) or your own
+# detect / latest / cve blocks. Anything set on the item replaces that part of the preset.
+# The items below are examples: keep the ones that match what you run and change their addresses.
+items:
+  # ---- Read over HTTP: nothing to set up on the target
+  - {name: Home Assistant, group: Home, preset: homeassistant, url: "http://homeassistant.lan:8123", token: "${HA_TOKEN}"}
+  - name: Plex
+    group: Media
+    preset: plex
+    url: "http://192.168.0.10:32400"
+    ignore_cves:                   # dismisses a false match; it stays visible in the item's panel, marked Ignored
+      - {id: CVE-2020-5742, reason: "Fixed in June 2020. NVD lists it with no version range, so it matches every Plex version."}
+  - {name: Open WebUI, group: AI, preset: openwebui, url: "http://192.168.0.10:3000"}
+
+  # ---- Anything with a JSON endpoint and a GitHub repo
+  # - name: Some App
+  #   group: Apps
+  #   detect: {type: http, url: "http://192.168.0.10:8080/api/status", json: "app.version"}
+  #   latest: {type: github_release, repo: owner/repo}
+  #   cve: "cpe:2.3:a:vendor:product:{version}:*:*:*:*:*:*:*"    # find it: /api/cpe-search?q=product
+
+  # ---- Read over SSH: the host needs the read-only patchwatch user first (README, "Read-only SSH user")
+  # - {name: Ubuntu server, group: Hosts, preset: ubuntu, host: 192.168.0.20}
+  # - {name: Pi-hole, group: Network, preset: pihole, host: 192.168.0.2, link: "http://192.168.0.2/admin"}
+  # - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
+  #
+  # A container on a Docker host. A version tag (or version_from: label) gives a version and CVE matching;
+  # a :latest-style tag is compared by image digest only.
+  # - name: Homer
+  #   group: Apps
+  #   preset: docker
+  #   host: 192.168.0.20
+  #   container: homer
+  #   docker: "sudo -n /usr/bin/docker"
+  #   version_from: label
+  #   latest: {type: github_release, repo: bastienwirtz/homer}
+
+  # ---- Proxmox: nodes and the LXCs on them, through the node's locked-down patchwatch-probe
+  # (README, "Proxmox nodes"). host = the node, ctid = the container ID, container = a Docker container in it.
+  # `components` tracks what an item is built on (php, nginx, openresty, node, python, openssl, java,
+  # mongodb, mariadb, postgres, os, host-os). `os` is the image's base OS, `host-os` the LXC itself.
+  # Use {name: python, cve: false} where the distribution patches a package without changing its version.
+  # - {name: Proxmox pve1, group: Hosts, preset: proxmox-probe, host: 192.168.0.30, link: "https://192.168.0.30:8006"}
+  # - name: Frigate
+  #   group: Home
+  #   preset: frigate-probe
+  #   host: 192.168.0.30
+  #   ctid: 100
+  #   container: frigate
+  #   components: [nginx, {name: python, cve: false}, {name: openssl, cve: false}, os, host-os]
+
+  # ---- Versions Home Assistant already knows (needs settings.notify.home_assistant above)
+  # - {name: Synology DSM, group: Hosts, preset: ha-update, entity: update.my_nas_dsm_update}
+
+  # ---- No way to read it: type the version in on the dashboard
+  # - {name: Printer firmware, group: Other, preset: manual, latest: {type: fixed, version: "1.2.3"}}

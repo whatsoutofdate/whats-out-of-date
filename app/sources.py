@@ -1,0 +1,433 @@
+"""Where versions come from: installed (detect) and upstream (latest)."""
+import os
+import re
+import threading
+
+import requests
+import urllib3
+
+from .presets import OS_PRODUCTS
+from .util import jpath, to_date, vnorm, vtuple
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+UA = {"User-Agent": "patchwatch/1.0 (homelab version monitor)"}
+VERSION_TAG = re.compile(r"^v?\d+(\.\d+)+")
+
+
+class Ctx:
+    """Per-run state: settings, cached upstream responses, open SSH sessions."""
+
+    def __init__(self, settings: dict, ssh_cfg: dict, data_dir: str):
+        self.settings = settings
+        self.ssh = SSHPool(ssh_cfg, data_dir)
+        self.cache = {}
+
+    def get_json(self, url, headers=None):
+        """GET an upstream JSON document once per run."""
+        if url not in self.cache:
+            r = requests.get(url, headers={**UA, **(headers or {})}, timeout=30)
+            r.raise_for_status()
+            self.cache[url] = r.json()
+        return self.cache[url]
+
+    def close(self):
+        self.ssh.close()
+
+
+class SSHPool:
+    """Key-based SSH, one session per host per run. Host keys are pinned on first
+    contact in <data>/known_hosts; a changed key is refused until that line is removed."""
+
+    def __init__(self, cfg: dict, data_dir: str):
+        self.cfg = cfg or {}
+        self.known = os.path.join(data_dir, "known_hosts")
+        self.clients = {}
+        self.lock = threading.Lock()
+
+    def _client(self, host):
+        import paramiko
+
+        if host in self.clients:
+            return self.clients[host]
+        spec = {**self.cfg, **(self.cfg.get("hosts") or {}).get(host, {})}
+        key_file = spec.get("key_file", "/config/ssh/id_ed25519")
+        if not os.path.exists(key_file):
+            raise RuntimeError(f"SSH key {key_file} not found")
+        open(self.known, "a").close()
+        known = self.known
+
+        class PinFirst(paramiko.MissingHostKeyPolicy):
+            def missing_host_key(self, client, hostname, key):
+                client.get_host_keys().add(hostname, key.get_name(), key)
+                client.save_host_keys(known)
+
+        c = paramiko.SSHClient()
+        c.load_host_keys(known)
+        c.set_missing_host_key_policy(PinFirst())
+        c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=spec.get("user", "patchwatch"),
+                  key_filename=key_file, timeout=10, banner_timeout=15, auth_timeout=15,
+                  allow_agent=False, look_for_keys=False)
+        self.clients[host] = c
+        return c
+
+    def run(self, host, command, timeout=30) -> str:
+        with self.lock:
+            _, out, err = self._client(host).exec_command(command, timeout=timeout)
+            text = out.read().decode(errors="replace")
+            etext = err.read().decode(errors="replace")
+            return text if text.strip() else etext
+
+    def close(self):
+        for c in self.clients.values():
+            try:
+                c.close()
+            except Exception:
+                pass
+        self.clients = {}
+
+
+def _pick(spec, text, loader):
+    """Pull one value out of a response using spec.json or spec.regex."""
+    if spec.get("json"):
+        val = jpath(loader(), spec["json"])
+        if isinstance(val, dict):  # e.g. NPM: {"major":2,"minor":17,"revision":1}
+            parts = [val.get(k) for k in ("major", "minor", "revision", "patch") if val.get(k) is not None]
+            val = ".".join(str(p) for p in parts)
+        return str(val).strip()
+    if spec.get("regex"):
+        m = re.search(spec["regex"], text, re.M | re.S)
+        if not m:
+            raise ValueError(f"pattern not found in response: {text.strip()[:120]!r}")
+        return m.group(1).strip()
+    return text.strip()
+
+
+def _http(spec, lan):
+    auth = (spec["username"], spec.get("password", "")) if spec.get("username") else None
+    r = requests.request(spec.get("method", "GET"), spec["url"], headers={**UA, **spec.get("headers", {})},
+                         auth=auth, timeout=spec.get("timeout", 15), verify=spec.get("verify", not lan))
+    r.raise_for_status()
+    return r
+
+
+# ---------------------------------------------------------------- installed
+
+def detect(item: dict, row: dict, ctx: Ctx) -> dict:
+    """Return {'version': str, 'mode': 'version'|'digest', 'image': str}."""
+    spec = item.get("detect") or {"type": "manual"}
+    kind = spec.get("type", "manual")
+    if kind == "manual":
+        v = row.get("manual") or str(item.get("version") or "")
+        if not v:
+            raise ValueError("no version entered yet")
+        return {"version": v, "mode": "version"}
+    if kind == "http":
+        r = _http(spec, lan=True)
+        return {"version": _pick(spec, r.text, r.json), "mode": "version"}
+    if kind == "ssh":
+        out = ctx.ssh.run(spec["host"], spec["command"])
+        if spec.get("os_release"):
+            return _os_release(out)
+        if spec.get("commit"):  # built from source: the "version" is a git commit
+            return {"version": _pick(spec, out, None)[:7].lower(), "mode": "commit"}
+        return {"version": _pick(spec, out, lambda: __import__("json").loads(out)), "mode": "version"}
+    if kind == "ha":
+        if spec.get("device_of"):
+            value = ha_device_attr(ctx, spec["device_of"], spec.get("device_attribute", "sw_version"))
+        else:
+            value = ha_state(ctx, spec["entity"])["attributes"].get(spec.get("attribute", "installed_version"))
+        if value in (None, "", "None", "unknown", "unavailable"):
+            raise ValueError("Home Assistant has no version for this yet")
+        return {"version": str(value), "mode": "version"}
+    if kind == "docker":
+        return _detect_docker(item, spec, ctx)
+    raise ValueError(f"unknown detect type {kind!r}")
+
+
+def _os_release(text: str) -> dict:
+    """Turn /etc/os-release into 'Debian 12' plus the endoflife.date product to check it against."""
+    fields = dict(re.findall(r"""^(ID|VERSION_ID)=["']?([A-Za-z0-9._-]+)""", text, re.M))
+    if "ID" not in fields:
+        raise ValueError(f"no os-release: {text.strip()[:120]!r}")
+    name, product = OS_PRODUCTS.get(fields["ID"], (fields["ID"].capitalize(), None))
+    return {"version": f"{name} {fields.get('VERSION_ID', '')}".strip(), "mode": "version", "product": product}
+
+
+def _ha(ctx):
+    s = ctx.settings
+    cfg = s.get("home_assistant") or (s.get("notify") or {}).get("home_assistant") or {}
+    if not cfg.get("url") or not cfg.get("token"):
+        raise ValueError("Home Assistant url and token are not configured")
+    return cfg["url"].rstrip("/"), {"Authorization": f"Bearer {cfg['token']}"}
+
+
+def ha_state(ctx, entity: str) -> dict:
+    """One entity's state from Home Assistant, fetched once per run."""
+    if not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", entity or ""):
+        raise ValueError(f"not an entity id: {entity!r}")
+    key = "ha:" + entity
+    if key not in ctx.cache:
+        base, headers = _ha(ctx)
+        r = requests.get(f"{base}/api/states/{entity}", headers=headers, timeout=15, verify=False)
+        r.raise_for_status()
+        ctx.cache[key] = r.json()
+    return ctx.cache[key]
+
+
+def ha_device_attr(ctx, entity: str, attribute: str) -> str:
+    """An attribute of the device an entity belongs to (the template API needs an admin token)."""
+    if not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", entity or "") or not re.fullmatch(r"[a-z_]+", attribute):
+        raise ValueError(f"not an entity id / attribute: {entity!r} {attribute!r}")
+    base, headers = _ha(ctx)
+    r = requests.post(f"{base}/api/template", headers=headers, timeout=15, verify=False,
+                      json={"template": "{{ device_attr('%s', '%s') }}" % (entity, attribute)})
+    r.raise_for_status()
+    return r.text.strip()
+
+
+def ha_reload(ctx, entity: str):
+    """Ask Home Assistant to reload the integration behind an entity. Some integrations only read
+    a device's software version when they load, so this is how a stale version gets refreshed."""
+    if not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", entity or ""):
+        raise ValueError(f"not an entity id: {entity!r}")
+    base, headers = _ha(ctx)
+    r = requests.post(f"{base}/api/services/homeassistant/reload_config_entry", headers=headers, timeout=30,
+                      verify=False, json={"entity_id": entity})
+    r.raise_for_status()
+
+
+def _detect_docker(item, spec, ctx):
+    docker = spec.get("docker") or "docker"
+    if docker.startswith("{"):
+        docker = "docker"
+    name = spec["container"]
+    ctid = str(spec.get("ctid", ""))
+    digests = None
+    if ctid.isdigit():
+        # LXC on a Proxmox node: the node's locked-down patchwatch-probe returns everything in one call
+        out = ctx.ssh.run(spec["host"], f"patchwatch-probe docker-image {ctid} {name}").strip()
+        if out.count("|") < 3:
+            raise ValueError(out[:160] or "no output from patchwatch-probe")
+        image, image_id, label, digests = (p.strip() for p in out.split("|", 3))
+    else:
+        fmt = '{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{index . "org.opencontainers.image.version"}}{{end}}'
+        out = ctx.ssh.run(spec["host"], f"{docker} inspect --format '{fmt}' {name}").strip()
+        if out.count("|") < 2:
+            raise ValueError(out[:160] or "no output from docker inspect")
+        image, image_id, label = (p.strip() for p in out.split("|", 2))
+    ref = image.split("@")[0]
+    tag = ref.rsplit(":", 1)[1] if ":" in ref.rsplit("/", 1)[-1] else "latest"
+    if spec.get("version_from") == "label" and label:
+        return {"version": label, "mode": "version", "image": image}
+    if VERSION_TAG.match(tag):
+        return {"version": tag, "mode": "version", "image": image}
+    if digests is None:
+        digests = ctx.ssh.run(spec["host"], f"{docker} image inspect --format '{{{{join .RepoDigests \",\"}}}}' {image_id}")
+    m = re.search(r"sha256:[0-9a-f]{64}", digests)
+    if not m:
+        raise ValueError("image has no registry digest (built locally?)")
+    return {"version": m.group(0)[7:19], "mode": "digest", "image": image}
+
+
+# ----------------------------------------------------------------- upstream
+
+def _document_text(spec, ctx: Ctx) -> str:
+    """An upstream page as text, fetched once per run. PDFs (a vendor change log) are converted."""
+    key = "doc:" + spec["url"]
+    if key not in ctx.cache:
+        r = _http(spec, lan=False)
+        if spec.get("pdf") or str(r.headers.get("content-type", "")).startswith("application/pdf"):
+            import io
+            from pypdf import PdfReader
+            pages = PdfReader(io.BytesIO(r.content)).pages
+            ctx.cache[key] = "\n".join((p.extract_text() or "") for p in pages[:int(spec.get("pdf_pages", 80))])
+        else:
+            ctx.cache[key] = r.text
+    return ctx.cache[key]
+
+
+def released_on(item: dict, version: str, ctx: Ctx) -> str:
+    """Release date of one specific version, where a source lists its history (version_date_regex)."""
+    specs = item.get("latest") or []
+    for spec in specs if isinstance(specs, list) else [specs]:
+        if spec.get("type") == "http" and spec.get("version_date_regex"):
+            try:
+                pattern = spec["version_date_regex"].replace("{version}", re.escape(vnorm(version)))
+                m = re.search(pattern, _document_text(spec, ctx), re.M | re.S)
+                if m:
+                    return to_date(m.group(1))
+            except Exception:
+                pass
+    return ""
+
+
+def latest(item: dict, found: dict, ctx: Ctx):
+    """Return {'version','date','url'} or None when the item has no upstream source.
+    `latest` may be a list of sources: the first one that answers wins, the rest are fallbacks."""
+    spec = item.get("latest")
+    if found.get("mode") == "digest":
+        return {"version": registry_digest(found["image"])[7:19], "date": "", "url": ""}
+    if isinstance(spec, list):
+        error = None
+        for one in spec:
+            try:
+                return _latest_one(one, found, ctx)
+            except Exception as e:
+                error = error or e
+        if error:
+            raise error
+        return None
+    return _latest_one(spec, found, ctx)
+
+
+def _latest_one(spec, found: dict, ctx: Ctx):
+    if not spec or spec.get("type") in (None, "none"):
+        return None
+    kind = spec["type"]
+    current = found.get("version", "")
+    if kind == "github_release":
+        return _github_release(spec, ctx)
+    if kind == "github_tags":
+        return _github_tags(spec, ctx)
+    if kind == "github_commits":  # newest commit on a branch, and how far the installed build is behind it
+        repo, branch = spec["repo"], spec.get("branch", "main")
+        head = _gh(ctx, f"repos/{repo}/commits/{branch}")
+        behind = None
+        if current and not head["sha"].startswith(current):
+            try:
+                behind = _gh(ctx, f"repos/{repo}/compare/{current}...{branch}").get("ahead_by")
+            except Exception:
+                behind = None
+        link = f"https://github.com/{repo}/compare/{current}...{branch}" if current else f"https://github.com/{repo}/commits/{branch}"
+        return {"version": head["sha"][:7], "date": to_date(head["commit"]["committer"]["date"]), "url": link,
+                "behind": behind}
+    if kind == "endoflife":
+        info = eol_info(spec["product"], current, ctx)
+        if spec.get("track") == "newest" or not info.get("cycle"):
+            return {"version": info["newest"], "date": info["newest_date"], "url": info["newest_link"]}
+        return {"version": info["cycle_latest"], "date": info["cycle_latest_date"], "url": info["cycle_link"]}
+    if kind == "http":
+        data_text = None
+        if spec.get("json") and not spec.get("headers"):
+            doc = ctx.get_json(spec["url"])
+            loader, data_text = (lambda: doc), ""
+        else:
+            data_text = _document_text(spec, ctx)
+            loader = lambda: __import__("json").loads(data_text)  # noqa: E731
+        date = ""
+        if spec.get("date_json"):
+            try:
+                date = to_date(jpath(loader(), spec["date_json"]))
+            except Exception:
+                date = ""
+        if spec.get("date_regex"):
+            m = re.search(spec["date_regex"], data_text or "", re.M | re.S)
+            date = to_date(m.group(1)) if m else ""
+        return {"version": _pick(spec, data_text, loader), "date": date, "url": spec.get("link", "")}
+    if kind == "ssh":
+        out = ctx.ssh.run(spec["host"], spec["command"], timeout=90)
+        m = re.search(spec["regex"], out, re.M | re.S)
+        if m:
+            return {"version": m.group(1), "date": "", "url": spec.get("link", "")}
+        if spec.get("uptodate_regex") and re.search(spec["uptodate_regex"], out, re.I):
+            return {"version": current, "date": "", "url": spec.get("link", "")}
+        raise ValueError(f"could not read update check output: {out.strip()[:120]!r}")
+    if kind == "ha":
+        attrs = ha_state(ctx, spec["entity"])["attributes"]
+        if not attrs.get("latest_version"):
+            raise ValueError("Home Assistant reports no latest version for this")
+        # exact: 'DSM 7.2.2-72806 Update 10' vs 'Update 11' differ only outside the leading number
+        return {"version": str(attrs["latest_version"]), "date": "", "url": attrs.get("release_url") or "",
+                "exact": True}
+    if kind == "fixed":  # latest known version typed into the config
+        return {"version": str(spec["version"]), "date": to_date(spec.get("date")), "url": spec.get("link", "")}
+    raise ValueError(f"unknown latest type {kind!r}")
+
+
+def _gh(ctx, path):
+    token = ctx.settings.get("github_token")
+    headers = {"Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return ctx.get_json(f"https://api.github.com/{path}", headers)
+
+
+def _tag_version(spec, tag):
+    if spec.get("tag_regex"):
+        m = re.search(spec["tag_regex"], tag)
+        return m.group(1) if m else ""
+    return tag
+
+
+def _github_release(spec, ctx):
+    repo = spec["repo"]
+    if spec.get("include_prerelease"):
+        rel = next(r for r in _gh(ctx, f"repos/{repo}/releases?per_page=20") if not r.get("draft"))
+    else:
+        rel = _gh(ctx, f"repos/{repo}/releases/latest")
+    return {"version": _tag_version(spec, rel["tag_name"]), "date": to_date(rel.get("published_at")),
+            "url": rel.get("html_url", f"https://github.com/{repo}/releases")}
+
+
+def _github_tags(spec, ctx):
+    repo = spec["repo"]
+    tags = [_tag_version(spec, t["name"]) for t in _gh(ctx, f"repos/{repo}/tags?per_page=100")]
+    tags = [t for t in tags if vtuple(t) and not re.search(r"(rc|beta|alpha|dev)", t, re.I)]
+    if not tags:
+        raise ValueError("no version-like tags found")
+    return {"version": max(tags, key=vtuple), "date": "", "url": f"https://github.com/{repo}/tags"}
+
+
+def eol_info(product: str, current: str, ctx: Ctx) -> dict:
+    """endoflife.date: newest release overall, plus the cycle the installed version belongs to."""
+    releases = ctx.get_json(f"https://endoflife.date/api/v1/products/{product}")["result"]["releases"]
+    cur = vnorm(current)
+    newest = releases[0]
+    info = {"newest": (newest.get("latest") or {}).get("name") or newest["name"],
+            "newest_date": to_date((newest.get("latest") or {}).get("date") or newest.get("releaseDate")),
+            "newest_link": (newest.get("latest") or {}).get("link") or f"https://endoflife.date/{product}"}
+    match = None
+    for rel in releases:
+        name = str(rel["name"])
+        if cur == name or cur.startswith(name + "."):
+            if match is None or len(name) > len(str(match["name"])):
+                match = rel
+    if match:
+        lat = match.get("latest") or {}
+        info.update(cycle=str(match["name"]), cycle_latest=lat.get("name") or str(match["name"]),
+                    cycle_latest_date=to_date(lat.get("date")),
+                    cycle_link=lat.get("link") or f"https://endoflife.date/{product}",
+                    eol_date=to_date(match.get("eolFrom")), is_eol=bool(match.get("isEol")))
+    return info
+
+
+def registry_digest(image: str) -> str:
+    """Digest a registry currently serves for image:tag (Docker Hub, GHCR/lscr, or anonymous v2)."""
+    ref = image.split("@")[0]
+    first = ref.split("/", 1)[0]
+    registry = first if ("." in first or ":" in first) and "/" in ref else "docker.io"
+    rest = ref.split("/", 1)[1] if registry != "docker.io" else ref
+    repo, tag = rest.rsplit(":", 1) if ":" in rest.rsplit("/", 1)[-1] else (rest, "latest")
+    token_url = None
+    if registry == "docker.io":
+        repo = repo if "/" in repo else f"library/{repo}"
+        base = "https://registry-1.docker.io"
+        token_url = f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:{repo}:pull"
+    elif registry in ("ghcr.io", "lscr.io"):
+        base = "https://ghcr.io"
+        token_url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull"
+    else:
+        base = f"https://{registry}"
+    headers = {**UA, "Accept": ", ".join([
+        "application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"])}
+    if token_url:
+        tok = requests.get(token_url, headers=UA, timeout=20)
+        tok.raise_for_status()
+        headers["Authorization"] = f"Bearer {tok.json()['token']}"
+    r = requests.head(f"{base}/v2/{repo}/manifests/{tag}", headers=headers, timeout=20, allow_redirects=True)
+    r.raise_for_status()
+    digest = r.headers.get("Docker-Content-Digest", "")
+    if not digest.startswith("sha256:"):
+        raise ValueError("registry returned no digest")
+    return digest

@@ -1,0 +1,507 @@
+"""The check cycle: detect -> latest -> status -> CVEs -> events -> notifications."""
+import copy
+import logging
+import os
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+
+import yaml
+
+from . import notify, sources, vuln
+from .db import DB
+from .presets import COMPONENTS, PRESETS
+from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
+
+log = logging.getLogger("patchwatch")
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def short(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"[:300]
+
+
+class Engine:
+    def __init__(self, config_path: str, data_dir: str):
+        self.config_path, self.data_dir = config_path, data_dir
+        os.makedirs(data_dir, exist_ok=True)
+        self.db = DB(os.path.join(data_dir, "patchwatch.db"))
+        self.lock = threading.Lock()
+        self.progress = {"running": False, "done": 0, "total": 0, "item": ""}
+        self.settings, self.ssh_cfg, self.items, self.config_error = {}, {}, [], ""
+        self.load_config()
+
+    # ------------------------------------------------------------ config
+    def load_config(self):
+        try:
+            with open(self.config_path) as f:
+                raw = env_subst(yaml.safe_load(f) or {})
+            items = []
+            for pos, it in enumerate(raw.get("items") or []):
+                preset = it.get("preset")
+                if preset and preset not in PRESETS:
+                    raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}")
+                merged = {**copy.deepcopy(PRESETS.get(preset, {})), **it}
+                values = {k: v for k, v in it.items() if isinstance(v, (str, int, float)) and k != "version"}
+                if "url" in values:
+                    values["url"] = str(values["url"]).rstrip("/")
+                values.setdefault("docker", "docker")
+                merged = fill(merged, values)
+                cve = merged.get("cve") or []
+                merged["cve"] = [{"nvd": cve}] if isinstance(cve, str) else [cve] if isinstance(cve, dict) else cve
+                merged["id"] = it.get("id") or slug(it["name"])
+                items.append(merged)
+                items.extend(self._children(merged))
+            for pos, merged in enumerate(items):
+                merged["position"] = pos
+            self.settings, self.ssh_cfg, self.items = raw.get("settings") or {}, raw.get("ssh") or {}, items
+            self.config_error = ""
+        except Exception as e:  # keep serving the last good config
+            self.config_error = short(e)
+            log.error("config: %s", self.config_error)
+            return
+        self.db.x("UPDATE items SET active=0")
+        for it in self.items:
+            self.db.x(
+                "INSERT INTO items(id,name,grp,link,position,active,parent,component,label) VALUES(?,?,?,?,?,1,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET name=excluded.name, grp=excluded.grp, link=excluded.link, "
+                "position=excluded.position, active=1, parent=excluded.parent, component=excluded.component, "
+                "label=excluded.label",
+                (it["id"], it["name"], it.get("group", "Other"), it.get("link") or it.get("url") or "", it["position"],
+                 it.get("parent", ""), it.get("component", ""), it.get("label", "")))
+
+    @staticmethod
+    def _children(parent: dict) -> list:
+        """One tracked child item per entry in the parent's `components` list."""
+        out = []
+        for entry in parent.get("components") or []:
+            spec = {"name": entry} if isinstance(entry, str) else dict(entry)
+            key = spec.get("name")
+            cat = COMPONENTS.get(key)
+            if not cat:
+                raise ValueError(f"item {parent['name']!r}: unknown component {key!r}")
+            if not parent.get("host") or not str(parent.get("ctid", "")).isdigit():
+                raise ValueError(f"item {parent['name']!r}: components need host (the Proxmox node) and ctid")
+            where = "-" if cat.get("host") else str(spec.get("container") or parent.get("container") or "-")
+            detect = {"type": "ssh", "host": parent["host"],
+                      "command": f"patchwatch-probe component {parent['ctid']} {where} {cat.get('probe', key)}"}
+            if cat.get("os"):
+                detect["os_release"] = True
+            else:
+                detect["regex"] = cat["regex"]
+            child = {"id": f"{parent['id']}--{key}", "name": f"{parent['name']}: {cat['label']}",
+                     "group": parent.get("group", "Other"), "link": "", "parent": parent["id"], "component": key,
+                     "label": cat["label"], "detect": detect, "ignore_cves": spec.get("ignore_cves") or [],
+                     "cve": [] if spec.get("cve") is False else copy.deepcopy(cat.get("cve", []))}
+            if cat.get("eol"):
+                child["latest"] = {"type": "endoflife", "product": cat["eol"]}
+            elif cat.get("github"):
+                child["latest"] = {"type": "github_tags", "repo": cat["github"], "tag_regex": r"^v?(\d[\d.]*)$"}
+            out.append(child)
+        return out
+
+    def item_cfg(self, item_id):
+        return next((i for i in self.items if i["id"] == item_id), None)
+
+    def ignored(self, item_id) -> dict:
+        """CVE ids dismissed for this item in config.yaml (ignore_cves), mapped to the reason given."""
+        out = {}
+        for entry in (self.item_cfg(item_id) or {}).get("ignore_cves") or []:
+            if isinstance(entry, dict):
+                out[str(entry.get("id", "")).upper()] = str(entry.get("reason", ""))
+            else:
+                out[str(entry).upper()] = ""
+        return out
+
+    # ------------------------------------------------------------ events
+    def event(self, bucket, key, kind, item, title, detail="", severity="", kev=0):
+        try:
+            self.db.x("INSERT INTO events(key,kind,item_id,title,detail,severity,kev,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (key, kind, item["id"], title, detail, severity, kev, now_iso()))
+        except sqlite3.IntegrityError:
+            return  # already reported
+        bucket.append({"kind": kind, "title": title, "severity": severity, "kev": kev, "item_id": item["id"]})
+
+    # ------------------------------------------------------------ one item
+    def check_item(self, item, ctx, kev_feed, bucket, force_cve=False, reloaded=False):
+        iid = item["id"]
+        row = self.db.one("SELECT * FROM items WHERE id=?", (iid,))
+        upd = {"checked_at": now_iso(), "detect_error": "", "latest_error": ""}
+        found = None
+        try:
+            found = sources.detect(item, row, ctx)
+            found["version"] = clean(found["version"])
+        except Exception as e:
+            upd["detect_error"] = short(e)
+
+        current, mode = row["current"], row["mode"]
+        if found:
+            mode = found["mode"]
+            if found["version"] != current:
+                first = not current
+                rel_date = self._release_date(item, found, ctx) if mode in ("version", "commit") else ""
+                self.db.x("INSERT INTO history(item_id,version,previous,seen_at,release_date,baseline) VALUES(?,?,?,?,?,?)",
+                          (iid, found["version"], current, now_iso(), rel_date, int(first)))
+                if not first:
+                    self.event(bucket, f"updated:{iid}:{found['version']}", "updated", item,
+                               f"{item['name']} changed {current} -> {found['version']}")
+                current = found["version"]
+                upd["changed_at"] = now_iso()
+            else:  # unchanged: fill in its release date if a source that lists history can now supply it
+                last = self.db.one("SELECT id, release_date FROM history WHERE item_id=? ORDER BY id DESC LIMIT 1", (iid,))
+                if last and not last["release_date"]:
+                    listed = sources.released_on(item, current, ctx)
+                    if listed:
+                        self.db.x("UPDATE history SET release_date=? WHERE id=?", (listed, last["id"]))
+            upd.update(current=current, mode=mode)
+
+        # upstream
+        lat = None
+        if current and (found or mode == "version"):
+            try:
+                lat = sources.latest(item, found or {"version": current, "mode": "version"}, ctx)
+                if lat:
+                    lat["version"] = clean(lat["version"])
+            except Exception as e:
+                upd["latest_error"] = short(e)
+        status, level = row["status"], row["level"]
+        if not current:
+            status, level = "unknown", ""
+        elif lat:
+            if mode == "digest":
+                status, level = ("ok", "") if lat["version"] == current else ("outdated", "image")
+            elif mode == "commit":
+                same = lat["version"].startswith(current) or current.startswith(lat["version"])
+                status, level = ("ok", "") if same else (
+                    "outdated", f"{lat['behind']} commits" if lat.get("behind") else "commits")
+            else:
+                status, level = compare(current, lat["version"])
+                if lat.get("exact") and status != "outdated":
+                    status, level = ("ok", "") if lat["version"] == current else ("outdated", "patch")
+            self.db.x("INSERT OR IGNORE INTO releases(item_id,version,published,url,first_seen) VALUES(?,?,?,?,?)",
+                      (iid, lat["version"], lat["date"], lat["url"], now_iso()))
+            announce = not item.get("parent") and item.get("notify_releases", True)  # false: digest only
+            if status == "outdated" and lat["version"] != row["latest"] and announce:
+                when = f" (released {lat['date']})" if lat["date"] else ""
+                title = (f"{item['name']}: a newer image has been published for its tag" if mode == "digest" else
+                         f"{item['name']}: {level} behind upstream" if mode == "commit" else
+                         f"{item['name']} {lat['version']} is available{when} - installed {current}")
+                self.event(bucket, f"release:{iid}:{lat['version']}", "release", item, title)
+            upd.update(latest=lat["version"], latest_date=lat["date"], latest_url=lat["url"])
+        elif not upd["latest_error"]:
+            status, level = "nolatest", ""
+            upd.update(latest="", latest_date="", latest_url="")
+        upd.update(status=status, level=level)
+
+        # end of life
+        first = item.get("latest") or {}
+        first = (first[0] if first else {}) if isinstance(first, list) else first
+        product = (item.get("eol") or {}).get("product") or (found or {}).get("product") or (
+            first["product"] if first.get("type") == "endoflife" else None)
+        if product and current and mode == "version":
+            try:
+                info = sources.eol_info(product, current, ctx)
+                upd.update(eol_date=info.get("eol_date", ""), eol=int(info.get("is_eol", False)),
+                           cycle=info.get("cycle", ""))
+                if info.get("is_eol"):
+                    self.event(bucket, f"eol:{iid}:{info['cycle']}", "eol", item,
+                               f"{item['name']} {current if item.get('parent') else info['cycle']} is end of life "
+                               f"(since {info['eol_date']})")
+            except Exception as e:
+                upd["latest_error"] = upd["latest_error"] or short(e)
+
+        self.db.update_item(iid, **upd)
+        # A version read from Home Assistant can be stale (see sources.ha_reload). If the item looks
+        # out of date, reload its integration and read again: at most once a day, or on a manual re-check.
+        spec = item.get("detect") or {}
+        if status == "outdated" and spec.get("reload_when_outdated") and spec.get("device_of") and not reloaded:
+            hours = float(spec.get("reload_hours", 24))
+            if force_cve or time.time() - _epoch(self.db.meta_get(f"ha_reload:{iid}")) >= hours * 3600:
+                try:
+                    sources.ha_reload(ctx, spec["device_of"])
+                    self.db.meta_set(f"ha_reload:{iid}", now_iso())
+                    time.sleep(float(spec.get("reload_wait_seconds", 8)))
+                    return self.check_item(item, ctx, kev_feed, bucket, force_cve, reloaded=True)
+                except Exception as e:
+                    log.warning("reload of %s failed: %s", spec["device_of"], short(e))
+        self._check_cves(item, row, current, mode, status, upd.get("latest", ""), kev_feed, bucket, force_cve)
+
+    def _release_date(self, item, found, ctx) -> str:
+        """When was the installed version published? Known release first, then GitHub by tag."""
+        version = found["version"]
+        for r in self.db.q("SELECT version, published FROM releases WHERE item_id=?", (item["id"],)):
+            if r["published"] and vtuple(r["version"]) == vtuple(version):
+                return r["published"]
+        listed = sources.released_on(item, version, ctx)
+        if listed:
+            return listed
+        spec = item.get("latest") or {}
+        spec = {} if isinstance(spec, list) else spec
+        if spec.get("type") == "github_commits":
+            try:
+                commit = sources._gh(ctx, f"repos/{spec['repo']}/commits/{version}")
+                return (commit["commit"]["committer"]["date"] or "")[:10]
+            except Exception:
+                return ""
+        if spec.get("type") == "github_release" and not spec.get("tag_regex"):
+            for tag in dict.fromkeys([version, "v" + vnorm(version), vnorm(version)]):
+                try:
+                    rel = sources._gh(ctx, f"repos/{spec['repo']}/releases/tags/{tag}")
+                    return (rel.get("published_at") or "")[:10]
+                except Exception:
+                    continue
+        return ""
+
+    def _check_cves(self, item, row, current, mode, status, latest, kev_feed, bucket, force):
+        iid, cfg = item["id"], item.get("cve") or []
+        label = vuln.source_label(cfg)
+        if not cfg or not current or mode != "version":
+            self.db.update_item(iid, cve_source=label if mode == "version" else "", cve_error="")
+            if not cfg:
+                self.db.x("DELETE FROM cves WHERE item_id=?", (iid,))
+            return
+        max_age = float(self.settings.get("cve_interval_hours", 24)) * 3600
+        age = time.time() - _epoch(row["cve_checked_at"])
+        if not force and row["cve_version"] == current and age < max_age and not row["cve_error"]:
+            self.db.update_item(iid, cve_source=label)
+            return
+        key = self.settings.get("nvd_api_key", "")
+        try:
+            found = vuln.lookup(cfg, current, key)
+            fixed = None
+            if found and status == "outdated" and latest:
+                try:
+                    still = {c["cve_id"] for c in vuln.lookup(cfg, latest, key)}
+                    fixed = {c["cve_id"] for c in found} - still
+                except Exception:
+                    fixed = None
+            epss = vuln.epss_scores([c["cve_id"] for c in found]) if found else {}
+            known = {r["cve_id"]: r["first_seen"] for r in self.db.q("SELECT cve_id, first_seen FROM cves WHERE item_id=?", (iid,))}
+            with self.db.conn() as c:
+                c.execute("DELETE FROM cves WHERE item_id=?", (iid,))
+                for f in found:
+                    k = kev_feed.get(f["cve_id"])
+                    if k:
+                        f["kev"], f["kev_date"] = 1, k.get("dateAdded", "")
+                    ransom = int(bool(k) and str(k.get("knownRansomwareCampaignUse", "")).lower() == "known")
+                    c.execute(
+                        "INSERT INTO cves(item_id,cve_id,version,severity,score,summary,published,url,source,kev,"
+                        "kev_date,ransomware,epss,fixed_in_latest,first_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (iid, f["cve_id"], current, f["severity"], f["score"], f["summary"], f["published"], f["url"],
+                         f["source"], f["kev"], f["kev_date"], ransom, epss.get(f["cve_id"]),
+                         None if fixed is None else int(f["cve_id"] in fixed), known.get(f["cve_id"], now_iso())))
+            skip = self.ignored(iid)
+            for f in found:
+                if f["cve_id"].upper() in skip:
+                    continue  # dismissed in config.yaml: stays visible in the panel, never notifies
+                tag = "EXPLOITED " if f["kev"] else ""
+                sev = f["severity"].title() or "Unscored"
+                self.event(bucket, f"cve:{iid}:{f['cve_id']}", "cve", item,
+                           f"{tag}{f['cve_id']} ({sev}) affects {item['name']} {current}",
+                           f["summary"], f["severity"], f["kev"])
+            self.db.update_item(iid, cve_source=label, cve_version=current, cve_checked_at=now_iso(), cve_error="")
+        except Exception as e:
+            self.db.update_item(iid, cve_source=label, cve_error=short(e))
+
+    # ------------------------------------------------------------ cycles
+    def check(self, only=None, force_cve=False):
+        """Check everything, or one item id. Returns False if a run is already going."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            self.load_config()
+            todo = [i for i in self.items if only in (None, i["id"], i.get("parent"))]  # an item brings its components
+            self.progress = {"running": True, "done": 0, "total": len(todo), "item": "", "only": only or ""}
+            ctx = sources.Ctx(self.settings, self.ssh_cfg, self.data_dir)
+            kev_feed = vuln.load_kev(self.data_dir)
+            bucket = []
+            for item in todo:
+                self.progress["item"] = item["name"]
+                try:
+                    self.check_item(item, ctx, kev_feed, bucket, force_cve)
+                except Exception as e:
+                    log.exception("check %s", item["id"])
+                    self.db.update_item(item["id"], detect_error=short(e), checked_at=now_iso())
+                self.progress["done"] += 1
+            ctx.close()
+            if only is None:
+                self.db.meta_set("last_check", now_iso())
+            self._push(bucket)
+        finally:
+            self.progress = {"running": False, "done": 0, "total": 0, "item": ""}
+            self.lock.release()
+        return True
+
+    def _push(self, bucket):
+        if not bucket:
+            return
+        base = self.settings.get("base_url", "")
+        first_run = self.db.meta_get("baseline_done") != "1"
+        self.db.meta_set("baseline_done", "1")
+        jobs = [("home_assistant", t, t.get("events") or [], self._ha) for t in self.ha_targets()]
+        mail = self.channel("email")
+        if mail:
+            jobs.append(("email", mail, mail.get("immediate") or [], self._mail))
+        for channel, cfg, kinds, send in jobs:
+            chosen = [e for e in bucket if notify.wanted(e, kinds)]
+            if first_run:  # the first inventory would otherwise page for every old CVE
+                chosen = [e for e in chosen if e["kev"]]
+            if chosen:
+                try:
+                    send(cfg, *notify.push_text(chosen), base)
+                except Exception as e:
+                    log.error("%s notification failed: %s", channel, short(e))
+                    self.db.meta_set(f"{channel}_error", short(e))
+
+    def ha_targets(self):
+        """One entry per Home Assistant notify service, each with its own event filter."""
+        cfg = self.channel("home_assistant")
+        if not cfg:
+            return []
+        targets = cfg.get("targets") or [{"service": cfg.get("service", "notify.notify"),
+                                          "events": cfg.get("events") or []}]
+        return [{**cfg, **t} for t in targets]
+
+    def channel(self, name):
+        """A notification channel's config, or None while its essentials are still blank."""
+        cfg = (self.settings.get("notify") or {}).get(name) or {}
+        need = ("url", "token") if name == "home_assistant" else ("host", "to")
+        return cfg if all(cfg.get(k) for k in need) else None
+
+    @staticmethod
+    def _ha(cfg, title, body, base):
+        notify.ha_notify(cfg, title, body, base)
+
+    @staticmethod
+    def _mail(cfg, title, body, base):
+        notify.send_email(cfg, title, body + (f"\n\n{base}" if base else ""))
+
+    def send_digest(self, channel=None):
+        """Weekly summary by e-mail and/or as a Home Assistant notification (channel=None: both)."""
+        items = self.list_items()
+        by_item = {}
+        for c in self.db.q("SELECT * FROM cves"):
+            if c["cve_id"].upper() not in self.ignored(c["item_id"]):
+                by_item.setdefault(c["item_id"], []).append(c)
+        events = self.db.q("SELECT * FROM events WHERE digested=0 ORDER BY id")
+        base = self.settings.get("base_url", "")
+        s = self.summary()
+        subject = (f"PatchWatch digest: {s['outdated']} updates, {s['cves']} CVEs"
+                   + (f", {s['kev']} exploited" if s["kev"] else ""))
+        sent = 0
+        mail = self.channel("email")
+        if mail and channel in (None, "email"):
+            text, html = notify.digest_bodies(items, by_item, events, base)
+            notify.send_email(mail, subject, text, html)
+            sent += 1
+        ha = self.channel("home_assistant")
+        if ha and ha.get("digest") and channel in (None, "home_assistant"):
+            service = ha.get("digest_service") or self.ha_targets()[0]["service"]
+            notify.ha_notify({**ha, "service": service}, subject, notify.digest_push(items, by_item), base)
+            sent += 1
+        if not sent:
+            raise ValueError("no digest channel is configured")
+        self.db.x("UPDATE events SET digested=1")
+
+    # ------------------------------------------------------------ queries
+    def list_items(self):
+        rows = self.db.q("SELECT * FROM items WHERE active=1 ORDER BY position")
+        counts = {}
+        zero = {"total": 0, "kev": 0, "critical": 0, "high": 0, "fixable": 0, "ignored": 0}
+        skip = {}
+        for c in self.db.q("SELECT item_id, cve_id, severity, kev, fixed_in_latest FROM cves"):
+            d = counts.setdefault(c["item_id"], dict(zero))
+            if c["cve_id"].upper() in skip.setdefault(c["item_id"], self.ignored(c["item_id"])):
+                d["ignored"] += 1
+                continue
+            d["total"] += 1
+            d["kev"] += c["kev"]
+            d["critical"] += c["severity"] == "CRITICAL"
+            d["high"] += c["severity"] == "HIGH"
+            d["fixable"] += c["fixed_in_latest"] == 1
+        last = {h["item_id"]: h for h in self.db.q(
+            "SELECT h.* FROM history h JOIN (SELECT item_id, MAX(id) m FROM history GROUP BY item_id) x ON h.id=x.m")}
+        for r in rows:
+            r["cve"] = counts.get(r["id"], dict(zero))
+            h = last.get(r["id"]) or {}
+            r["installed_release_date"] = h.get("release_date", "")
+            r["installed_seen"] = "" if h.get("baseline") else h.get("seen_at", "")
+            r["manual_entry"] = ((self.item_cfg(r["id"]) or {}).get("detect") or {}).get("type", "manual") == "manual"
+        return rows
+
+    def detail(self, item_id):
+        row = next((r for r in self.list_items() if r["id"] == item_id), None)
+        if not row:
+            return None
+        row["components"] = [r for r in self.list_items() if r["parent"] == item_id]
+        row["history"] = self.db.q("SELECT * FROM history WHERE item_id=? ORDER BY id DESC LIMIT 50", (item_id,))
+        skip = self.ignored(item_id)
+        cves = self.db.q("SELECT * FROM cves WHERE item_id=?", (item_id,))
+        for c in cves:
+            c["ignored"] = c["cve_id"].upper() in skip
+            c["ignore_reason"] = skip.get(c["cve_id"].upper(), "")
+        row["cves"] = sorted(cves, key=lambda c: (c["ignored"], -c["kev"], -vuln.SEV_ORDER.get(c["severity"], 0),
+                                                  -(c["score"] or 0)))
+        row["releases"] = self.db.q("SELECT * FROM releases WHERE item_id=? ORDER BY first_seen DESC LIMIT 20", (item_id,))
+        return row
+
+    def summary(self):
+        everything = self.list_items()
+        items = [i for i in everything if not i["parent"]]      # the things you run
+        parts = [i for i in everything if i["parent"]]          # what they are built on
+        return {
+            "total": len(items),
+            "outdated": sum(i["status"] == "outdated" for i in items),
+            "current": sum(i["status"] == "ok" for i in items),
+            "vulnerable": sum(i["cve"]["total"] > 0 for i in items),
+            "cves": sum(i["cve"]["total"] for i in items),
+            "kev": sum(i["cve"]["kev"] for i in everything),
+            "critical": sum(i["cve"]["critical"] for i in items),
+            "eol": sum(i["eol"] for i in items),
+            "errors": sum(bool(i["detect_error"]) for i in items),
+            "components": len(parts),
+            "components_at_risk": sum(bool(i["cve"]["total"] or i["eol"]) for i in parts),
+            "last_check": self.db.meta_get("last_check"),
+            "config_error": self.config_error,
+            "progress": self.progress,
+        }
+
+    # ------------------------------------------------------------ scheduler
+    def run_forever(self):
+        time.sleep(float(self.settings.get("startup_delay_seconds", 60)))
+        while True:
+            try:
+                interval = float(self.settings.get("check_interval_hours", 6)) * 3600
+                if time.time() - _epoch(self.db.meta_get("last_check")) >= interval:
+                    self.check()
+                self._maybe_digest()
+            except Exception:
+                log.exception("scheduler")
+            time.sleep(30)
+
+    def _maybe_digest(self):
+        now = datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        for channel in ("email", "home_assistant"):
+            spec = (self.channel(channel) or {}).get("digest")
+            if not spec:
+                continue
+            day, _, hhmm = str(spec).lower().partition(" ")
+            if day not in ("daily", DAYS[now.weekday()]) or now.strftime("%H:%M") < hhmm:
+                continue
+            if self.db.meta_get(f"last_digest_{channel}") == today:
+                continue
+            self.db.meta_set(f"last_digest_{channel}", today)
+            try:
+                self.send_digest(channel)
+            except Exception as e:
+                log.error("%s digest failed: %s", channel, short(e))
+                self.db.meta_set(f"{channel}_error", short(e))
+
+
+def _epoch(iso: str) -> float:
+    try:
+        return datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except Exception:
+        return 0.0

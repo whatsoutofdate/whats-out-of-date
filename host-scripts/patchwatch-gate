@@ -1,0 +1,14 @@
+#!/bin/sh
+# Forced command for the PatchWatch SSH key: the only thing this key can do is
+# run patchwatch-probe with up to four plain-word arguments.
+set -eu
+cmd=${SSH_ORIGINAL_COMMAND:-}
+case "$cmd" in
+    ''|*[!A-Za-z0-9_.\ -]*) echo "patchwatch: command not allowed" >&2; exit 126 ;;
+esac
+set -f
+# shellcheck disable=SC2086
+set -- $cmd
+[ "$#" -ge 2 ] && [ "$#" -le 5 ] && [ "$1" = "patchwatch-probe" ] || { echo "patchwatch: command not allowed" >&2; exit 126; }
+shift
+exec sudo -n /usr/local/sbin/patchwatch-probe "$@"

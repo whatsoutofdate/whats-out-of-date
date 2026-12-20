@@ -1,0 +1,149 @@
+"""Home Assistant push and e-mail."""
+import smtplib
+import ssl
+from email.message import EmailMessage
+from html import escape
+
+import requests
+
+
+def ha_notify(cfg: dict, title: str, message: str, url: str = ""):
+    """Call a Home Assistant notify service, e.g. notify.mobile_app_pixel."""
+    domain, service = cfg.get("service", "notify.notify").split(".", 1)
+    data = {"title": title, "message": message}
+    if url:
+        data["data"] = {"url": url, "clickAction": url}
+    r = requests.post(f"{cfg['url'].rstrip('/')}/api/services/{domain}/{service}", json=data, timeout=15,
+                      headers={"Authorization": f"Bearer {cfg['token']}"}, verify=cfg.get("verify", False))
+    r.raise_for_status()
+
+
+def send_email(cfg: dict, subject: str, text: str, html: str = ""):
+    msg = EmailMessage()
+    msg["Subject"], msg["From"] = subject, cfg.get("from") or cfg.get("username")
+    to = cfg["to"] if isinstance(cfg["to"], list) else [cfg["to"]]
+    msg["To"] = ", ".join(to)
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    port = int(cfg.get("port", 587))
+    if cfg.get("ssl") or port == 465:
+        server = smtplib.SMTP_SSL(cfg["host"], port, timeout=30, context=ssl.create_default_context())
+    else:
+        server = smtplib.SMTP(cfg["host"], port, timeout=30)
+        if cfg.get("starttls", port == 587):
+            server.starttls(context=ssl.create_default_context())
+    with server:
+        if cfg.get("username"):
+            server.login(cfg["username"], cfg.get("password", ""))
+        server.send_message(msg)
+
+
+def wanted(event: dict, kinds: list) -> bool:
+    """Does this event match a filter list like [kev, critical, high, release, updated, eol]?"""
+    kinds = [k.lower() for k in kinds or []]
+    if event["kind"] == "cve":
+        return ("kev" in kinds and event["kev"]) or event["severity"].lower() in kinds or "cve" in kinds
+    return event["kind"] in kinds
+
+
+def push_text(events: list):
+    """One compact notification for everything a run turned up."""
+    kev = [e for e in events if e["kind"] == "cve" and e["kev"]]
+    cves = [e for e in events if e["kind"] == "cve" and not e["kev"]]
+    rel = [e for e in events if e["kind"] == "release"]
+    other = [e for e in events if e["kind"] not in ("cve", "release")]
+    bits = []
+    if kev:
+        bits.append(f"{len(kev)} exploited CVE{'s' * (len(kev) != 1)}")
+    if cves:
+        bits.append(f"{len(cves)} new CVE{'s' * (len(cves) != 1)}")
+    if rel:
+        bits.append(f"{len(rel)} update{'s' * (len(rel) != 1)}")
+    if other and not bits:
+        bits.append(f"{len(other)} change{'s' * (len(other) != 1)}")
+    ordered = kev + cves + rel + other
+    lines = [e["title"] for e in ordered[:8]]
+    if len(ordered) > 8:
+        lines.append(f"... and {len(ordered) - 8} more")
+    return "PatchWatch: " + ", ".join(bits), "\n".join(lines)
+
+
+def digest_push(items: list, cves_by_item: dict) -> str:
+    """Short digest body that fits a phone notification."""
+    lines = []
+    comps = [i for i in items if i.get("parent")]
+    items = [i for i in items if not i.get("parent")]
+    vulnerable = [i for i in items if cves_by_item.get(i["id"])]
+    if vulnerable:
+        parts = []
+        for i in vulnerable:
+            cs = cves_by_item[i["id"]]
+            kev = sum(1 for c in cs if c["kev"])
+            parts.append(f"{i['name']} ({len(cs)}" + (f", {kev} exploited" if kev else "") + ")")
+        lines.append("CVEs: " + ", ".join(parts))
+    outdated = [i for i in items if i["status"] == "outdated"]
+    if outdated:
+        shown = [f"{i['name']} {i['current'][:28]} -> {i['latest'][:28]}" if i["mode"] == "version"
+                 else f"{i['name']} ({i['level']} behind)" if i["mode"] == "commit"
+                 else f"{i['name']} (new image)" for i in outdated[:10]]
+        if len(outdated) > 10:
+            shown.append(f"and {len(outdated) - 10} more")
+        lines.append("Updates: " + "; ".join(shown))
+    eol = [i["name"] for i in items if i["eol"]]
+    if eol:
+        lines.append("End of life: " + ", ".join(eol))
+    risky = []
+    for i in comps:
+        n = len(cves_by_item.get(i["id"], []))
+        if n or i["eol"]:
+            risky.append(f"{i['name']} {i['current']} (" + " + ".join(
+                ([f"{n} CVE{'s' * (n != 1)}"] if n else []) + (["end of life"] if i["eol"] else [])) + ")")
+    if risky:
+        lines.append("Components: " + "; ".join(risky[:8]) + (f"; and {len(risky) - 8} more" if len(risky) > 8 else ""))
+    down = [i["name"] for i in items if i["detect_error"]]
+    if down:
+        lines.append("Not reachable: " + ", ".join(down))
+    return "\n".join(lines) or "Everything tracked is up to date with no known CVEs."
+
+
+def digest_bodies(items: list, cves_by_item: dict, events: list, base_url: str):
+    """Plain-text and HTML bodies for the scheduled digest."""
+    outdated = [i for i in items if i["status"] == "outdated"]
+    vulnerable = [i for i in items if cves_by_item.get(i["id"])]
+    text = [f"{len(items)} items tracked, {len(outdated)} with an update available, "
+            f"{len(vulnerable)} with known CVEs.", ""]
+    html = [f"<p>{escape(text[0])}</p>"]
+
+    def section(title, rows):
+        if not rows:
+            return
+        text.extend([title, *[f"  - {r}" for r in rows], ""])
+        html.append(f"<h3 style='margin:16px 0 6px'>{escape(title)}</h3><ul>"
+                    + "".join(f"<li>{escape(r)}</li>" for r in rows) + "</ul>")
+
+    vuln_rows = []
+    for i in vulnerable:
+        cs = cves_by_item[i["id"]]
+        kev = sum(1 for c in cs if c["kev"])
+        worst = max((c["severity"] or "UNKNOWN" for c in cs),
+                    key=lambda s: {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}.get(s, 0))
+        fixed = sum(1 for c in cs if c["fixed_in_latest"])
+        row = f"{i['name']} {i['current']}: {len(cs)} CVE(s), worst {worst}"
+        if kev:
+            row += f", {kev} EXPLOITED IN THE WILD"
+        if fixed and i["status"] == "outdated":
+            row += f" - {fixed} fixed by updating to {i['latest']}"
+        vuln_rows.append(row)
+    section("Known vulnerabilities in installed versions", vuln_rows)
+    section("Updates available", [
+        f"{i['name']}: {i['current']} -> {i['latest']}"
+        + (f" (released {i['latest_date']})" if i["latest_date"] else "") for i in outdated])
+    section("End of life", [f"{i['name']} {i['current']} (branch {i['cycle']} ended {i['eol_date']})"
+                            for i in items if i["eol"]])
+    section("Since the last digest", [e["title"] for e in events])
+    section("Could not be checked", [f"{i['name']}: {i['detect_error']}" for i in items if i["detect_error"]])
+    if base_url:
+        text.append(base_url)
+        html.append(f"<p><a href='{escape(base_url)}'>Open PatchWatch</a></p>")
+    return "\n".join(text), "<div style='font-family:sans-serif;font-size:14px'>" + "".join(html) + "</div>"

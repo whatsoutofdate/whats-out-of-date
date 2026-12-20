@@ -1,0 +1,22 @@
+#!/bin/sh
+# Forced command for the PatchWatch SSH key on a plain Linux host (not a Proxmox node).
+# The key can ask the fixed questions below and nothing else. Runs unprivileged.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+# ik_llama.cpp is built from source in another user's home, so its version is read as that user
+# through one exact sudo rule (see /etc/sudoers.d/patchwatch). Set both to match your build, or
+# delete the ik-llama-build branch below if you do not run it.
+IK_LLAMA_USER=llama
+IK_LLAMA_BIN=/home/llama/ik_llama.cpp/build/bin/llama-server
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+    "patchwatch-probe os")
+        exec cat /etc/os-release ;;
+    "patchwatch-probe ik-llama-build")
+        exec sudo -n -u "$IK_LLAMA_USER" "$IK_LLAMA_BIN" --version 2>&1 ;;
+    *)
+        echo "patchwatch: command not allowed" >&2
+        exit 126 ;;
+esac

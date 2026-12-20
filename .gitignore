@@ -1,0 +1,11 @@
+# secrets and runtime state never go in the repo
+.env
+config/config.yaml
+config/ssh/*
+!config/ssh/.gitkeep
+data/*
+!data/.gitkeep
+
+__pycache__/
+*.pyc
+*.zip

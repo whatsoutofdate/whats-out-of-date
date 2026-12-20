@@ -1,0 +1,13 @@
+services:
+  patchwatch:
+    build: .
+    container_name: patchwatch
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    env_file: .env
+    environment:
+      TZ: ${TZ:-UTC}             # set TZ in .env; digest times use it
+    volumes:
+      - ./config:/config:ro     # config.yaml and ssh/id_ed25519
+      - ./data:/data            # SQLite history, pinned SSH host keys, KEV cache

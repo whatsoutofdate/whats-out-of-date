@@ -1,0 +1,2 @@
+# keep Unix line endings everywhere: the shell scripts and Docker build run on Linux
+* text=auto eol=lf
