@@ -311,6 +311,11 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
 - NVD analysis can lag a disclosure by days. The latest-version column is the faster signal for a fresh fix.
 - CVEs in bundled components (the PHP or nginx inside an appliance) are not attributed to the appliance.
   Track the component as its own item where it matters.
+- A CVE can match the version and still not apply, because NVD matches on product and version only. For
+  example, the app's own Python component ships with CVE-2026-3087 ignored (at the time of writing): it
+  affects Python on Windows only, and the container runs Linux. Dismiss a case like this with `ignore_cves`
+  on the item, giving a reason. It stays visible in the item's panel, marked Ignored, and an ignore applies
+  to that one item only: the same CVE is still reported for anything else you track.
 - No CVE source is set for Mealie, Blue Iris, or containers tracked by digest.
 
 ## Configuration mistakes
