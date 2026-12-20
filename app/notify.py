@@ -1,4 +1,4 @@
-"""Home Assistant push and e-mail."""
+"""Notification channels: Home Assistant push, e-mail, ntfy and a generic webhook."""
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -37,6 +37,47 @@ def send_email(cfg: dict, subject: str, text: str, html: str = ""):
         if cfg.get("username"):
             server.login(cfg["username"], cfg.get("password", ""))
         server.send_message(msg)
+
+
+def _delivered(r, what: str):
+    """Like raise_for_status, but without the address in the message: a webhook URL is a secret."""
+    if r.status_code >= 400:
+        raise ValueError(f"{what} answered HTTP {r.status_code}: {r.text.strip()[:120]}")
+
+
+def ntfy(cfg: dict, title: str, message: str, url: str = "", urgent: bool = False):
+    """Publish to an ntfy topic. `url` is the topic's address, e.g. https://ntfy.sh/my-topic."""
+    server, _, topic = cfg["url"].rstrip("/").rpartition("/")
+    if not topic or "://" not in server:
+        raise ValueError("ntfy url must be the topic address, e.g. https://ntfy.sh/my-topic")
+    data = {"topic": topic, "title": title, "message": message, "priority": 5 if urgent else int(cfg.get("priority", 3))}
+    if url:
+        data["click"] = url
+    auth = (cfg["username"], cfg.get("password", "")) if cfg.get("username") else None
+    headers = {"Authorization": f"Bearer {cfg['token']}"} if cfg.get("token") else {}
+    r = requests.post(server, json=data, headers=headers, auth=auth, timeout=15, verify=cfg.get("verify", True))
+    _delivered(r, "ntfy")
+
+
+def webhook(cfg: dict, title: str, message: str, url: str = "", urgent: bool = False):
+    """POST a JSON body to any URL. `format` picks the shape: json (title/message/url/priority, which
+    Gotify also accepts), discord ({"content"}) or slack ({"text"}, also Mattermost and Rocket.Chat)."""
+    fmt = str(cfg.get("format", "json")).lower()
+    text = f"**{title}**\n{message}" + (f"\n{url}" if url else "")
+    if fmt == "discord":
+        data = {"content": text[:1900]}
+    elif fmt == "slack":
+        data = {"text": text.replace("**", "*")}
+    elif fmt == "json":
+        data = {"title": title, "message": message, "url": url, "priority": 8 if urgent else 5}
+    else:
+        raise ValueError(f"unknown webhook format {fmt!r} (use json, discord or slack)")
+    try:
+        r = requests.post(cfg["url"], json=data, headers=cfg.get("headers") or {}, timeout=15,
+                          verify=cfg.get("verify", True))
+    except requests.RequestException as e:
+        raise ValueError(f"webhook could not be reached ({type(e).__name__})") from None
+    _delivered(r, "webhook")
 
 
 def wanted(event: dict, kinds: list) -> bool:

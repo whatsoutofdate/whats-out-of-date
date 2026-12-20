@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import notify, sources, transport, vuln
+from . import notify, sources, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -37,12 +37,13 @@ class Engine:
         try:
             with open(self.config_path) as f:
                 raw = env_subst(yaml.safe_load(f) or {})
+            validate.report(validate.check_raw(raw))
             presets = load_presets(os.path.join(os.path.dirname(os.path.abspath(self.config_path)), "presets"))
-            items = []
+            items, parents = [], []
             for pos, it in enumerate(raw.get("items") or []):
                 preset = it.get("preset")
                 if preset and preset not in presets:
-                    raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}")
+                    raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}{validate.suggest(preset, presets)}")
                 merged = {**copy.deepcopy(presets.get(preset, {})), **it}
                 values = {k: v for k, v in it.items() if isinstance(v, (str, int, float)) and k != "version"}
                 if "url" in values:
@@ -51,9 +52,11 @@ class Engine:
                 merged = fill(merged, values)
                 cve = merged.get("cve") or []
                 merged["cve"] = [{"nvd": cve}] if isinstance(cve, str) else [cve] if isinstance(cve, dict) else cve
-                merged["id"] = it.get("id") or slug(it["name"])
+                merged["id"] = it.get("id") or slug(str(it["name"]))
                 items.append(merged)
+                parents.append(merged)
                 items.extend(self._children(merged, raw.get("ssh") or {}))
+            validate.report(validate.check_items(parents) + validate.check_settings(raw.get("settings") or {}))
             for pos, merged in enumerate(items):
                 merged["position"] = pos
             self.settings, self.ssh_cfg, self.items = raw.get("settings") or {}, raw.get("ssh") or {}, items
@@ -348,13 +351,18 @@ class Engine:
         mail = self.channel("email")
         if mail:
             jobs.append(("email", mail, mail.get("immediate") or [], self._mail))
+        jobs += [("ntfy", t, t.get("events") or [], notify.ntfy) for t in self.targets("ntfy")]
+        jobs += [("webhook", t, t.get("events") or [], notify.webhook) for t in self.targets("webhook")]
         for channel, cfg, kinds, send in jobs:
             chosen = [e for e in bucket if notify.wanted(e, kinds)]
             if first_run:  # the first inventory would otherwise page for every old CVE
                 chosen = [e for e in chosen if e["kev"]]
             if chosen:
                 try:
-                    send(cfg, *notify.push_text(chosen), base)
+                    if channel in ("ntfy", "webhook"):
+                        send(cfg, *notify.push_text(chosen), base, urgent=any(e.get("kev") for e in chosen))
+                    else:
+                        send(cfg, *notify.push_text(chosen), base)
                 except Exception as e:
                     log.error("%s notification failed: %s", channel, short(e))
                     self.db.meta_set(f"{channel}_error", short(e))
@@ -373,6 +381,12 @@ class Engine:
         cfg = (self.settings.get("notify") or {}).get(name) or {}
         need = ("url", "token") if name == "home_assistant" else ("host", "to")
         return cfg if all(cfg.get(k) for k in need) else None
+
+    def targets(self, name):
+        """The destinations of a channel that takes one mapping or a list of them (ntfy, webhook),
+        leaving out any whose url is still blank."""
+        cfg = (self.settings.get("notify") or {}).get(name) or []
+        return [t for t in (cfg if isinstance(cfg, list) else [cfg]) if isinstance(t, dict) and t.get("url")]
 
     @staticmethod
     def _ha(cfg, title, body, base):
@@ -405,6 +419,11 @@ class Engine:
             service = ha.get("digest_service") or self.ha_targets()[0]["service"]
             notify.ha_notify({**ha, "service": service}, subject, notify.digest_push(items, by_item), base)
             sent += 1
+        for name, send in (("ntfy", notify.ntfy), ("webhook", notify.webhook)):
+            for t in self.targets(name):
+                if t.get("digest") and channel in (None, name):
+                    send(t, subject, notify.digest_push(items, by_item), base)
+                    sent += 1
         if not sent:
             raise ValueError("no digest channel is configured")
         self.db.x("UPDATE events SET digested=1")
@@ -488,8 +507,11 @@ class Engine:
     def _maybe_digest(self):
         now = datetime.now()
         today = now.strftime("%Y-%m-%d")
-        for channel in ("email", "home_assistant"):
-            spec = (self.channel(channel) or {}).get("digest")
+        for channel in ("email", "home_assistant", "ntfy", "webhook"):
+            if channel in ("ntfy", "webhook"):  # several destinations share the first one's schedule
+                spec = next((t["digest"] for t in self.targets(channel) if t.get("digest")), None)
+            else:
+                spec = (self.channel(channel) or {}).get("digest")
             if not spec:
                 continue
             day, _, hhmm = str(spec).lower().partition(" ")

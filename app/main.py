@@ -128,6 +128,13 @@ def test_channel(channel: str):
                                  engine.settings.get("base_url", ""))
         elif channel == "email":
             notify.send_email(n["email"], "PatchWatch test", "Test message - this channel works.")
+        elif channel in ("ntfy", "webhook"):
+            targets = engine.targets(channel)
+            if not targets:
+                raise HTTPException(400, f"notify.{channel} is not configured")
+            for target in targets:
+                getattr(notify, channel)(target, "PatchWatch", "Test notification - this channel works.",
+                                         engine.settings.get("base_url", ""))
         elif channel == "digest":
             engine.send_digest()
         else:

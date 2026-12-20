@@ -7,7 +7,7 @@ A small self-hosted web service that, for each thing you run at home (or anywher
 3. looks up **CVEs that affect the exact installed version** (NVD and OSV.dev), flags the ones in CISA's
    Known Exploited Vulnerabilities list, adds the EPSS exploit probability, and says whether updating fixes them,
 4. keeps a **history** of every version change: when it was applied and how long after its release,
-5. tells you: dashboard, Home Assistant push, e-mail digest, Homer card.
+5. tells you: dashboard, ntfy, Discord / Slack / Gotify or any webhook, Home Assistant push, e-mail digest, Homer card.
 
 Python/FastAPI, SQLite, one container. No agents on the monitored hosts.
 
@@ -181,6 +181,13 @@ Finding the right CPE for something new: `GET /api/cpe-search?q=frigate` lists v
   url: "https://patchwatch.example.com"
 ```
 
+**ntfy and webhooks** - set `NTFY_URL` (the topic address) or `WEBHOOK_URL` in `.env`; the `ntfy` and `webhook`
+blocks in the example config are already wired to them. Each takes its own `events` filter (`kev`, `critical`,
+`high`, `cve`, `release`, `updated`, `eol`) and an optional `digest` time. A webhook's `format` is `json`
+(`{title, message, url, priority}`, which Gotify accepts as it is), `discord` or `slack` (also Mattermost and
+Rocket.Chat). `webhook` and `ntfy` can each be a list to send to several places. Notifications about CVEs known
+to be exploited go out at the highest priority.
+
 **Home Assistant** - pushes use the `notify.*` service named in the config. For a sensor as well:
 
 ```yaml
@@ -192,7 +199,7 @@ rest:
       - {name: "PatchWatch exploited CVEs", value_template: "{{ value_json.kev }}"}
 ```
 
-**Test the channels:** `curl -X POST http://patchwatch.lan:8099/api/test/home_assistant` (or `email`, `digest`).
+**Test the channels:** `curl -X POST http://patchwatch.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
 
 ## API
 
@@ -208,6 +215,22 @@ rest:
 - CVEs in bundled components (the PHP or nginx inside an appliance) are not attributed to the appliance.
   Track the component as its own item where it matters.
 - No CVE source is set for Mealie, Blue Iris, or containers tracked by digest.
+
+## Configuration mistakes
+
+`config.yaml` and your preset files are checked every time they are read. A mistake shows as a banner on the
+dashboard that names the item and the field, for example `item 'Plex': needs url set on the item` or
+`unknown preset 'plexx' (did you mean 'plex'?)`, and the last good configuration stays in use until it is fixed.
+
+## Development
+
+```bash
+pip install -r requirements.txt pytest
+python -m pytest
+```
+
+The tests cover config loading and validation, presets, where component commands run, Docker image detection
+and the notification channels. None of them need a network or a real host.
 
 ## Licence
 

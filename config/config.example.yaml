@@ -8,11 +8,23 @@ settings:
   github_token: ${GITHUB_TOKEN}    # optional; without it GitHub allows 60 requests/hour
   nvd_api_key: ${NVD_API_KEY}      # optional but free; without it each CVE lookup waits ~6 s
   notify:
-    # Both channels are optional: delete a block you do not use.
+    # Every channel is optional: delete the blocks you do not use.
+    # event names: kev (known to be exploited), critical, high, cve (any), release, updated, eol
+    ntfy:
+      url: ${NTFY_URL}             # the topic address, e.g. https://ntfy.sh/my-private-topic
+      token: ${NTFY_TOKEN}         # optional access token (or username / password)
+      events: [kev, critical, release, eol]
+      digest: "mon 07:30"          # optional weekly summary; "daily 07:30" also works
+    webhook:                       # any URL that takes a JSON POST; a list of these works too
+      url: ${WEBHOOK_URL}
+      format: json                 # json = {title, message, url, priority} (Gotify takes this as it is),
+                                   # discord = a Discord webhook, slack = Slack / Mattermost / Rocket.Chat
+      # headers: {X-Gotify-Key: "${GOTIFY_TOKEN}"}
+      events: [kev, critical]
     home_assistant:                # also the source for the ha-update / ha-device presets
       url: http://homeassistant.lan:8123
       token: ${HA_TOKEN}
-      targets:                                 # event names: kev, critical, high, cve, release, updated, eol
+      targets:
         - {service: notify.mobile_app_my_phone, events: [kev, critical, release, eol]}
       digest: "mon 07:30"                      # weekly summary to the first target (or digest_service)
     email:

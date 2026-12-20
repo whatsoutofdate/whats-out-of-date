@@ -10,3 +10,4 @@ data/*
 __pycache__/
 *.pyc
 *.zip
+.pytest_cache/

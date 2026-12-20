@@ -1,0 +1,8 @@
+.git
+.github
+config
+data
+tests
+host-scripts
+*.md
+.env*
