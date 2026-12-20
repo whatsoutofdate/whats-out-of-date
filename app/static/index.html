@@ -75,6 +75,24 @@ aside a,td a{color:var(--info);text-decoration:none}
 #progLabel .track{width:160px;height:6px;border-radius:999px;background:var(--chip);overflow:hidden}
 #progLabel .track i{display:block;height:100%;background:var(--info);transition:width .5s ease}
 @media (max-width:760px){.hide-s{display:none}header,main{padding-left:14px;padding-right:14px}}
+/* Phones: each service becomes a small card instead of a table row that runs off the side. */
+@media (max-width:640px){
+  table,tbody{display:block}
+  thead{display:none}
+  tr.group,tr.group td{display:block}
+  tbody>tr:not(.item):not(.group),tbody>tr:not(.item):not(.group) td{display:block}
+  tr.item{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+  tbody>tr:last-child{border-bottom:0}
+  tr.item td{display:block;padding:0;border:0;min-width:0}
+  tr.item td:first-child{grid-column:1/-1}
+  tr.item td[data-label]::before{content:attr(data-label);display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:1px}
+  tr.item:hover td{background:none}
+  .ver{overflow-wrap:anywhere}
+  .err{max-width:none}
+  .bar .spacer{display:none}
+  #search{flex:1 1 100%;font-size:16px}
+  input[type=text]{font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -218,8 +236,8 @@ function render() {
       : `<span class="sub">&ndash;</span>`;
     html += `<tr class="item" data-id="${esc(i.id)}">
       <td><b>${esc(title)}</b>${relies}${i.detect_error ? `<div class="err">${esc(i.detect_error)}</div>` : ""}</td>
-      <td><div class="ver">${esc(i.current) || "&ndash;"}</div><div class="sub">${installedAge}</div></td>
-      <td>${latestCell}${i.latest_error ? `<div class="err">${esc(i.latest_error)}</div>` : ""}</td>
+      <td data-label="Installed"><div class="ver">${esc(i.current) || "&ndash;"}</div><div class="sub">${installedAge}</div></td>
+      <td data-label="Latest">${latestCell}${i.latest_error ? `<div class="err">${esc(i.latest_error)}</div>` : ""}</td>
       <td>${statusPill(i)}</td>
       <td>${cvePill(i)}</td>
       <td class="hide-s"><span class="sub">${i.installed_seen ? day(i.installed_seen) + " · " + ago(i.installed_seen) : "since first seen"}</span></td></tr>`;

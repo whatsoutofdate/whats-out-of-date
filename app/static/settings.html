@@ -53,6 +53,32 @@ textarea#editor{width:100%;height:min(62vh,640px);font-family:var(--mono);font-s
 .once .mono{font-size:14px;user-select:all;overflow-wrap:anywhere}
 .banner{background:var(--panel);border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px 14px;margin:0 0 14px}
 .empty{color:var(--muted);padding:10px}
+/* Phones: tables become stacked rows and form fields take the full width, so nothing runs off the side. */
+@media (max-width:640px){
+  header{padding:14px 14px 4px;gap:8px}
+  #who{order:5;flex-basis:100%}
+  main{padding:8px 14px 48px}
+  nav{gap:6px}
+  .card{padding:14px}
+  table,tbody{display:block}
+  thead{display:none}
+  tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+  tr:last-child{border-bottom:0}
+  td{display:block;padding:0;border:0;min-width:0}
+  td:first-child{flex:1 1 50%;overflow-wrap:anywhere}
+  td[data-label]{flex:1 1 100%;font-size:13px}
+  td[data-label]::before{content:attr(data-label) ": ";color:var(--muted)}
+  td.act{flex:1 1 100%;text-align:left;white-space:normal}
+  td.act button{margin:0 8px 0 0;padding:7px 12px}
+  td.act:empty{display:none}
+  .row>div{flex:1 1 100%}
+  .row>div input,.row>div select{width:100%}
+  .row>.spacer{display:none}
+  .row>button{flex:1 1 auto}
+  input[type=text],input[type=password],select{font-size:16px}   /* below 16px a phone zooms in on focus */
+  textarea#editor{height:55vh;font-size:12.5px}
+  .once .mono{font-size:13px}
+}
 </style>
 </head>
 <body>
@@ -299,7 +325,7 @@ $("#uAdd").onclick = async () => {
 async function loadKeys() {
   const keys = await api("api/keys");
   $("#keyRows").innerHTML = keys.map(k => `<tr><td>${esc(k.name)}</td><td><span class="pill ${k.role === "admin" ? "warn" : "mute"}">${k.role === "admin" ? "Admin" : "Viewer"}</span></td>
-    <td>${esc(when(k.created))}</td><td>${esc(when(k.last_used))}</td><td class="act"><button class="danger" data-del="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></td></tr>`).join("")
+    <td data-label="Created">${esc(when(k.created))}</td><td data-label="Last used">${esc(when(k.last_used))}</td><td class="act"><button class="danger" data-del="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></td></tr>`).join("")
     || '<tr><td colspan="5" class="empty">No API keys yet.</td></tr>';
 }
 $("#keyRows").onclick = async e => {
@@ -337,6 +363,10 @@ $("#logout").onclick = async () => { if (!leaveEditor()) return; loadedText = $(
   $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };
   const want = location.hash.slice(1);
   show(tabs.some(t => t[0] === want) ? want : tabs[0][0]);
+  window.addEventListener("hashchange", () => {   // a link or the back button to another tab
+    const to = location.hash.slice(1);
+    if (tabs.some(t => t[0] === to) && !$("#s-" + to).classList.contains("on")) show(to);
+  });
 })();
 </script>
 </body>
