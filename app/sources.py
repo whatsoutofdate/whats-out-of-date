@@ -153,7 +153,37 @@ def detect(item: dict, row: dict, ctx: Ctx) -> dict:
         return {"version": str(value), "mode": "version"}
     if kind == "docker":
         return _detect_docker(item, spec, ctx)
+    if kind == "self":
+        return _detect_self(spec)
     raise ValueError(f"unknown detect type {kind!r}")
+
+
+def _detect_self(spec: dict) -> dict:
+    """This program and what it runs on, read from inside its own process: nothing to set up.
+    `what` is app (the default), python, openssl, os, or the name of an installed Python package."""
+    what = str(spec.get("what") or "app")
+    if what == "app":
+        commit = os.environ.get("WOOD_COMMIT", "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+            raise ValueError("this build does not record which commit it was built from (the published image does)")
+        return {"version": commit[:7], "mode": "commit"}
+    if what == "python":
+        import platform
+        return {"version": platform.python_version(), "mode": "version"}
+    if what == "openssl":
+        import ssl
+        m = re.search(r"OpenSSL ([\d.]+)", ssl.OPENSSL_VERSION)
+        if not m:
+            raise ValueError(f"not OpenSSL: {ssl.OPENSSL_VERSION!r}")
+        return {"version": m.group(1), "mode": "version"}
+    if what == "os":
+        with open("/etc/os-release", encoding="utf-8") as f:
+            return _os_release(f.read())
+    from importlib import metadata
+    try:
+        return {"version": metadata.version(what), "mode": "version"}
+    except metadata.PackageNotFoundError:
+        raise ValueError(f"Python package {what!r} is not installed here") from None
 
 
 def _os_release(text: str) -> dict:
@@ -312,6 +342,12 @@ def _latest_one(spec, found: dict, ctx: Ctx):
         link = f"https://github.com/{repo}/compare/{current}...{branch}" if current else f"https://github.com/{repo}/commits/{branch}"
         return {"version": head["sha"][:7], "date": to_date(head["commit"]["committer"]["date"]), "url": link,
                 "behind": behind}
+    if kind == "pypi":  # newest release of a Python package
+        data = ctx.get_json(f"https://pypi.org/pypi/{spec['package']}/json", {})
+        newest = data["info"]["version"]
+        files = data.get("urls") or []
+        return {"version": newest, "date": to_date(files[0]["upload_time_iso_8601"]) if files else "",
+                "url": f"https://pypi.org/project/{spec['package']}/{newest}/"}
     if kind == "endoflife":
         info = eol_info(spec["product"], current, ctx)
         if spec.get("track") == "newest" or not info.get("cycle"):

@@ -17,7 +17,12 @@ def test_example_config_loads():
     import tempfile
     e = Engine(os.path.join(ROOT, "config", "config.example.yaml"), tempfile.mkdtemp())
     assert e.config_error == ""
-    assert [i["name"] for i in e.items] == ["Home Assistant", "Plex", "Open WebUI"]
+    assert [i["name"] for i in e.items if not i.get("parent")] == ["What's Out of Date"]
+    kids = {i["component"]: i for i in e.items if i.get("parent")}
+    assert set(kids) == {"python", "openssl", "os", "fastapi", "uvicorn", "requests", "paramiko", "PyYAML", "pypdf"}
+    assert kids["python"]["detect"] == {"type": "self", "what": "python"} and kids["python"]["latest"]["product"] == "python"
+    assert kids["PyYAML"]["cve"] == [{"osv": {"ecosystem": "PyPI", "name": "pyyaml"}}]
+    assert kids["PyYAML"]["latest"] == {"type": "pypi", "package": "PyYAML"}
 
 
 def test_builtin_presets_are_complete():

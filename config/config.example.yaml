@@ -48,17 +48,21 @@ ssh:
 
 # Every item: name, group, then either a preset (built-in, or your own in config/presets/; see README) or your own
 # detect / latest / cve blocks. Anything set on the item replaces that part of the preset.
-# The items below are examples: keep the ones that match what you run and change their addresses.
+# The first item works as it is. The rest are examples: uncomment the ones that match what you run and
+# change their addresses.
 items:
+  # ---- This program itself, with the Python runtime, OS and libraries it runs on. Nothing to set up.
+  - {name: "What's Out of Date", group: This server, preset: self}
+
   # ---- Read over HTTP: nothing to set up on the target
-  - {name: Home Assistant, group: Home, preset: homeassistant, url: "http://homeassistant.lan:8123", token: "${HA_TOKEN}"}
-  - name: Plex
-    group: Media
-    preset: plex
-    url: "http://192.168.0.10:32400"
-    ignore_cves:                   # dismisses a false match; it stays visible in the item's panel, marked Ignored
-      - {id: CVE-2020-5742, reason: "Fixed in June 2020. NVD lists it with no version range, so it matches every Plex version."}
-  - {name: Open WebUI, group: AI, preset: openwebui, url: "http://192.168.0.10:3000"}
+  # - {name: Home Assistant, group: Home, preset: homeassistant, url: "http://homeassistant.lan:8123", token: "${HA_TOKEN}"}
+  # - name: Plex
+  #   group: Media
+  #   preset: plex
+  #   url: "http://192.168.0.10:32400"
+  #   ignore_cves:                 # dismisses a false match; it stays visible in the item's panel, marked Ignored
+  #     - {id: CVE-2020-5742, reason: "Fixed in June 2020. NVD lists it with no version range, so it matches every Plex version."}
+  # - {name: Open WebUI, group: AI, preset: openwebui, url: "http://192.168.0.10:3000"}
 
   # ---- Anything with a JSON endpoint and a GitHub repo
   # - name: Some App

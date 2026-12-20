@@ -101,6 +101,9 @@ class Engine:
         for entry in parent.get("components") or []:
             spec = {"name": entry} if isinstance(entry, str) else dict(entry)
             key = spec.get("name")
+            if (parent.get("detect") or {}).get("type") == "self":
+                out.append(Engine._self_child(parent, str(key), spec))
+                continue
             cat = COMPONENTS.get(key)
             if not cat:
                 raise ValueError(f"item {parent['name']!r}: unknown component {key!r}")
@@ -127,6 +130,27 @@ class Engine:
                 child["latest"] = {"type": "github_tags", "repo": cat["github"], "tag_regex": r"^v?(\d[\d.]*)$"}
             out.append(child)
         return out
+
+    @staticmethod
+    def _self_child(parent: dict, key: str, spec: dict) -> dict:
+        """A component of this program itself: python, openssl, os, or any installed Python package by name.
+        Read in-process, so no host or SSH is involved."""
+        cat = COMPONENTS.get(key) if key in ("python", "openssl", "os") else None
+        label = cat["label"] if cat else key
+        child = {"id": f"{parent['id']}--{slug(key)}", "name": f"{parent['name']}: {label}",
+                 "group": parent.get("group", "Other"), "link": "", "parent": parent["id"], "component": key,
+                 "label": label, "detect": {"type": "self", "what": key}, "ignore_cves": spec.get("ignore_cves") or []}
+        if cat:
+            child["cve"] = copy.deepcopy(cat.get("cve", []))
+            if cat.get("eol"):
+                child["latest"] = {"type": "endoflife", "product": cat["eol"]}
+        else:
+            child["cve"] = [{"osv": {"ecosystem": "PyPI", "name": key.lower()}}]
+            child["latest"] = {"type": "pypi", "package": key}
+            child["link"] = f"https://pypi.org/project/{key}/"
+        if spec.get("cve") is False:
+            child["cve"] = []
+        return child
 
     def item_cfg(self, item_id):
         return next((i for i in self.items if i["id"] == item_id), None)

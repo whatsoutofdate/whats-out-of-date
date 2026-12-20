@@ -32,6 +32,7 @@ run `docker compose up -d --build`. The image is published for amd64 and arm64.
 Dashboard: `http://<docker-host>:8099` (shown as `wood.lan` below). To serve it over HTTPS, put any reverse
 proxy in front of port 8099.
 
+A fresh install already tracks one thing, itself, so the dashboard has real data after the first check.
 The first check starts a minute after the container does, then every 6 hours. That first run only pushes
 for actively exploited CVEs, so it does not page you for every old finding.
 
@@ -216,6 +217,11 @@ cve:    "cpe:2.3:a:vendor:product:{version}:*:*:*:*:*:*:*"       # NVD
         [{nvd: "cpe:..."}, {osv: {ecosystem: PyPI, name: package}}]
 eol:    {product: proxmox-ve}                             # endoflife.date slug
 ```
+
+**Itself** - the example config starts with `{name: "What's Out of Date", preset: self}`, which needs no
+setup: the app reads its own build, Python, OpenSSL, base OS and libraries from inside its container. The app
+is compared by commit with the `main` branch; each library is compared with PyPI and checked against OSV.dev.
+Any installed Python package can be added to its `components` by name.
 
 **Components** - what each item is built on. Add `components: [php, nginx, os]` to an item that has a `host`.
 Each entry becomes a child item whose version is read where the application runs, then checked for the latest

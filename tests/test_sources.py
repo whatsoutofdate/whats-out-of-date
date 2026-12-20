@@ -89,3 +89,18 @@ def test_data_from_before_the_rename_is_carried_over(tmp_path):
     Engine(str(tmp_path / "missing.yaml"), str(tmp_path))
     assert not (tmp_path / "patchwatch.db").exists()
     assert sqlite3.connect(tmp_path / "wood.db").execute("select name from sqlite_master where name='marker'").fetchone()
+
+
+def test_the_app_reads_its_own_versions_without_any_host(monkeypatch):
+    import platform
+    from app.sources import detect
+    one = lambda what: detect({"detect": {"type": "self", "what": what}}, {}, None)
+    assert one("python") == {"version": platform.python_version(), "mode": "version"}
+    assert one("PyYAML")["version"][0].isdigit() and one("openssl")["version"][0].isdigit()
+    monkeypatch.setenv("WOOD_COMMIT", "4D32B9F0A1B2C3D4E5F60718293A4B5C6D7E8F90")
+    assert detect({"detect": {"type": "self"}}, {}, None) == {"version": "4d32b9f", "mode": "commit"}
+    monkeypatch.setenv("WOOD_COMMIT", "")
+    with pytest.raises(ValueError, match="does not record"):
+        detect({"detect": {"type": "self"}}, {}, None)
+    with pytest.raises(ValueError, match="not installed"):
+        one("no-such-package-here")
