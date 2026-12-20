@@ -1,0 +1,14 @@
+# Open WebUI.
+openwebui:
+  detect:
+    type: http
+    url: '{url}/api/version'
+    json: version
+  latest:
+    type: github_release
+    repo: open-webui/open-webui
+  cve:
+  - osv:
+      ecosystem: PyPI
+      name: open-webui
+  - nvd: 'cpe:2.3:a:openwebui:open_webui:{version}:*:*:*:*:*:*:*'

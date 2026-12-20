@@ -1,0 +1,14 @@
+# Plex Media Server.
+plex:
+  detect:
+    type: http
+    url: '{url}/identity'
+    regex: '<MediaContainer[^>]*\sversion="([^"]+)"'
+  latest:
+    type: http
+    url: 'https://plex.tv/api/downloads/5.json'
+    json: computer.Linux.version
+    date_json: computer.Linux.release_date
+    link: 'https://www.plex.tv/media-server-downloads/'
+  cve:
+  - nvd: 'cpe:2.3:a:plex:media_server:{version}:*:*:*:*:*:*:*'

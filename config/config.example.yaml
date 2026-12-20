@@ -32,7 +32,7 @@ ssh:
   hosts:
     {}                             # per-host overrides, e.g.  192.168.0.20: {user: pwatch, port: 2222}
 
-# Every item: name, group, then either a preset (see README for the list) or your own
+# Every item: name, group, then either a preset (built-in, or your own in config/presets/; see README) or your own
 # detect / latest / cve blocks. Anything set on the item replaces that part of the preset.
 # The items below are examples: keep the ones that match what you run and change their addresses.
 items:

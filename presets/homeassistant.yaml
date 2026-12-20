@@ -1,0 +1,31 @@
+# Home Assistant itself, and versions Home Assistant already knows about other things
+# (its update.* entities and device registry). The ha-* presets use the Home Assistant url and token from
+# settings.notify.home_assistant (or settings.home_assistant); `entity` on the item names the source.
+homeassistant:
+  detect:
+    type: http
+    url: '{url}/api/config'
+    json: version
+    headers:
+      Authorization: 'Bearer {token}'
+  latest:
+    type: github_release
+    repo: home-assistant/core
+  cve:
+  - nvd: 'cpe:2.3:a:home-assistant:home-assistant:{version}:*:*:*:*:*:*:*'
+  - osv:
+      ecosystem: PyPI
+      name: homeassistant
+
+ha-update:
+  detect:
+    type: ha
+    entity: '{entity}'
+  latest:
+    type: ha
+    entity: '{entity}'
+
+ha-device:
+  detect:
+    type: ha
+    device_of: '{entity}'

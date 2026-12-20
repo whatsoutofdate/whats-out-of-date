@@ -1,0 +1,11 @@
+# Ollama.
+ollama:
+  detect:
+    type: http
+    url: '{url}/api/version'
+    json: version
+  latest:
+    type: github_release
+    repo: ollama/ollama
+  cve:
+  - nvd: 'cpe:2.3:a:ollama:ollama:{version}:*:*:*:*:*:*:*'

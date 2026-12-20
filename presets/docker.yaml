@@ -1,0 +1,10 @@
+# Any container: the version label or version tag if there is one, otherwise the image digest is compared
+# with the registry (covers images pinned to :latest).
+docker:
+  detect:
+    type: docker
+    host: '{host}'
+    container: '{container}'
+    docker: '{docker}'
+    ctid: '{ctid}'
+    version_from: '{version_from}'

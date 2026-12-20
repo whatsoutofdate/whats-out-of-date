@@ -1,0 +1,42 @@
+# Software and operating systems read over SSH on a plain Linux host. ubuntu-probe is for a host whose key
+# is locked to host-scripts/patchwatch-host-probe.
+php:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: php -v
+    regex: 'PHP ([\d.]+)'
+  latest:
+    type: endoflife
+    product: php
+  cve:
+  - nvd: 'cpe:2.3:a:php:php:{version}:*:*:*:*:*:*:*'
+
+nginx:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: nginx -v 2>&1
+    regex: 'nginx/([\d.]+)'
+  latest:
+    type: endoflife
+    product: nginx
+  cve:
+  - nvd: 'cpe:2.3:a:f5:nginx:{version}:*:*:*:*:*:*:*'
+
+ubuntu:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: cat /etc/os-release
+    regex: 'VERSION="([\d.]+)'
+  latest:
+    type: endoflife
+    product: ubuntu
+
+ubuntu-probe:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: patchwatch-probe os
+    os_release: true

@@ -11,7 +11,7 @@ import yaml
 
 from . import notify, sources, vuln
 from .db import DB
-from .presets import COMPONENTS, PRESETS
+from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
 
 log = logging.getLogger("patchwatch")
@@ -37,12 +37,13 @@ class Engine:
         try:
             with open(self.config_path) as f:
                 raw = env_subst(yaml.safe_load(f) or {})
+            presets = load_presets(os.path.join(os.path.dirname(os.path.abspath(self.config_path)), "presets"))
             items = []
             for pos, it in enumerate(raw.get("items") or []):
                 preset = it.get("preset")
-                if preset and preset not in PRESETS:
+                if preset and preset not in presets:
                     raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}")
-                merged = {**copy.deepcopy(PRESETS.get(preset, {})), **it}
+                merged = {**copy.deepcopy(presets.get(preset, {})), **it}
                 values = {k: v for k, v in it.items() if isinstance(v, (str, int, float)) and k != "version"}
                 if "url" in values:
                     values["url"] = str(values["url"]).rstrip("/")

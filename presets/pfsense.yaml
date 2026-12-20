@@ -1,0 +1,21 @@
+# pfSense. Over SSH, the latest version comes from pfSense's own update check, which needs an account in the
+# admins group. pfsense-ha reads both versions from a Home Assistant update entity instead.
+pfsense:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: cat /etc/version
+    regex: '([\d.]+)'
+  latest:
+    type: ssh
+    host: '{host}'
+    command: pfSense-upgrade -c 2>&1
+    regex: '([\d.]+)\S* version of pfSense is available'
+    uptodate_regex: up to date
+    link: 'https://docs.netgate.com/pfsense/en/latest/releases/'
+  cve: &pfsense_cve
+  - nvd: 'cpe:2.3:a:netgate:pfsense:{version}:*:*:*:*:*:*:*'
+
+pfsense-ha:
+  extends: ha-update
+  cve: *pfsense_cve

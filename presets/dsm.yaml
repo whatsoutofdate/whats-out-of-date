@@ -1,0 +1,9 @@
+# Synology DiskStation Manager.
+dsm:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: cat /etc.defaults/VERSION
+    regex: 'productversion="([\d.]+)"'
+  cve:
+  - nvd: 'cpe:2.3:o:synology:diskstation_manager:{version}:*:*:*:*:*:*:*'

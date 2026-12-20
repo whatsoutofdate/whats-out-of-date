@@ -1,0 +1,29 @@
+# Pi-hole: over SSH on its own host, or through a Proxmox node's patchwatch-probe when it runs in an LXC
+# (pihole-probe) or in a Docker container inside an LXC (pihole-docker-probe).
+pihole:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: pihole -v
+    regex: 'Core version is v?([\d.]+)'
+  latest:
+    type: github_release
+    repo: pi-hole/pi-hole
+  cve:
+  - nvd: 'cpe:2.3:a:pi-hole:pi-hole:{version}:*:*:*:*:*:*:*'
+
+pihole-probe:
+  extends: pihole
+  detect:
+    type: ssh
+    host: '{host}'
+    command: 'patchwatch-probe pihole-version {ctid}'
+    regex: 'Core version is v?([\d.]+)'
+
+pihole-docker-probe:
+  extends: pihole
+  detect:
+    type: ssh
+    host: '{host}'
+    command: 'patchwatch-probe pihole-docker-version {ctid} {container}'
+    regex: 'Core version is v?([\d.]+)'

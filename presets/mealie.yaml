@@ -1,0 +1,9 @@
+# Mealie.
+mealie:
+  detect:
+    type: http
+    url: '{url}/api/app/about'
+    json: version
+  latest:
+    type: github_release
+    repo: mealie-recipes/mealie

@@ -69,8 +69,35 @@ sshguard (pfSense) or auto-block (Synology) against PatchWatch's address.
 
 ## Presets
 
+A preset is a named recipe for one product: how to read its installed version, where to find the latest
+release, and which CVE feed matches it. The built-in ones are the YAML files in [`presets/`](presets):
+
 `plex` `homeassistant` `frigate` `unifi` `openwebui` `ollama` `npm` `mealie` (HTTP) ·
-`pihole` `proxmox` `pfsense` `dsm` `php` `nginx` `ubuntu` (SSH) · `docker` (any container) · `manual`.
+`pihole` `proxmox` `pfsense` `dsm` `php` `nginx` `ubuntu` (SSH) · `docker` (any container) · `manual` ·
+`ha-update` `ha-device` `pfsense-ha` `blueiris-ha` (from Home Assistant) ·
+`proxmox-probe` `pihole-probe` `pihole-docker-probe` `frigate-probe` `ubuntu-probe` `ik-llama` (through the host scripts).
+
+**Your own presets** go in a `presets` folder next to `config.yaml` (`config/presets/*.yaml`). They are read
+at the start of every check, on top of the built-in ones, so no rebuild or restart is needed. Each file is a
+mapping of preset name to definition and can hold several:
+
+```yaml
+myapp:
+  detect: {type: http, url: '{url}/api/status', json: app.version}
+  latest: {type: github_release, repo: owner/myapp}
+  cve:
+    - nvd: 'cpe:2.3:a:vendor:myapp:{version}:*:*:*:*:*:*:*'
+
+plex-synology:               # a built-in with one part replaced
+  extends: plex
+  latest: {type: http, url: 'https://plex.tv/api/downloads/5.json', json: 'nas.Synology (DSM 7).version'}
+```
+
+`{url}`, `{host}`, `{token}`, `{container}`, `{entity}` and any other plain value set on the item are filled in
+from it. A preset with the name of a built-in replaces it. With `extends`, the preset's own top-level blocks
+(`detect`, `latest`, `cve`, `eol`) replace the parent's. A mistake in a preset file shows as a configuration
+error on the dashboard, naming the file and preset, and the last good configuration stays in use.
+A preset that would be useful to others is welcome as a pull request adding a file to `presets/`.
 
 `docker` uses the image's version tag when it has one (add a `latest:` block to compare it). For `:latest`-style
 tags it compares the local image digest with the registry (Docker Hub, GHCR, lscr.io), which tells you a newer

@@ -1,0 +1,14 @@
+# UniFi Network application.
+unifi:
+  detect:
+    type: http
+    url: '{url}/status'
+    json: meta.server_version
+  latest:
+    type: http
+    url: 'https://fw-update.ubnt.com/api/firmware-latest?filter=eq~~product~~unifi-controller&filter=eq~~channel~~release'
+    json: '_embedded.firmware[platform=debian].version'
+    date_json: '_embedded.firmware[platform=debian].created'
+    link: 'https://community.ui.com/releases'
+  cve:
+  - nvd: 'cpe:2.3:a:ui:unifi_network_application:{version}:*:*:*:*:*:*:*'

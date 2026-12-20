@@ -1,0 +1,32 @@
+# Proxmox VE. The latest version is asked of apt on the node itself: the exact patch level from the
+# repository it is subscribed to. proxmox-probe does the same through the locked-down patchwatch-probe.
+proxmox:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: pveversion
+    regex: 'pve-manager/([\d.]+)'
+  latest:
+    type: ssh
+    host: '{host}'
+    command: apt-cache policy pve-manager
+    regex: 'Candidate:\s*([\d.]+)'
+    link: 'https://pve.proxmox.com/wiki/Roadmap'
+  eol:
+    product: proxmox-ve
+  cve:
+  - nvd: 'cpe:2.3:a:proxmox:virtual_environment:{version}:*:*:*:*:*:*:*'
+
+proxmox-probe:
+  extends: proxmox
+  detect:
+    type: ssh
+    host: '{host}'
+    command: patchwatch-probe pve-version
+    regex: 'pve-manager/([\d.]+)'
+  latest:
+    type: ssh
+    host: '{host}'
+    command: patchwatch-probe pve-candidate
+    regex: 'Candidate:\s*([\d.]+)'
+    link: 'https://pve.proxmox.com/wiki/Roadmap'

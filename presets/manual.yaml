@@ -1,0 +1,4 @@
+# Nothing to read: the installed version is typed in on the dashboard.
+manual:
+  detect:
+    type: manual

@@ -1,0 +1,11 @@
+# Nginx Proxy Manager.
+npm:
+  detect:
+    type: http
+    url: '{url}/api/'
+    json: version
+  latest:
+    type: github_release
+    repo: NginxProxyManager/nginx-proxy-manager
+  cve:
+  - nvd: 'cpe:2.3:a:jc21:nginx_proxy_manager:{version}:*:*:*:*:*:*:*'

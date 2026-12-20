@@ -1,6 +1,7 @@
 # secrets and runtime state never go in the repo
 .env
 config/config.yaml
+config/presets/
 config/ssh/*
 !config/ssh/.gitkeep
 data/*

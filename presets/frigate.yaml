@@ -1,0 +1,19 @@
+# Frigate NVR. frigate-probe reads it inside an LXC through the Proxmox node's patchwatch-probe.
+frigate:
+  detect:
+    type: http
+    url: '{url}/api/version'
+    regex: '([\d.]+)'
+  latest:
+    type: github_release
+    repo: blakeblackshear/frigate
+  cve:
+  - nvd: 'cpe:2.3:a:frigate:frigate:{version}:*:*:*:*:*:*:*'
+
+frigate-probe:
+  extends: frigate
+  detect:
+    type: ssh
+    host: '{host}'
+    command: 'patchwatch-probe frigate-version {ctid}'
+    regex: '([\d.]+)'
