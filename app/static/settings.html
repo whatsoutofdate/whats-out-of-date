@@ -10,10 +10,12 @@
   --bg:#f4f5f7;--panel:#fff;--line:#e1e4ea;--text:#1c2330;--muted:#667085;
   --ok:#1f8a5b;--info:#2563b8;--warn:#b7690f;--bad:#c2372d;--chip:#eef0f4;--accent:#1c2330;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --y-key:#1d5fb4;--y-str:#17754c;--y-num:#a3560a;--y-var:#7a3fc4;--y-anchor:#b0306a;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#12151b;--panel:#1a1f28;--line:#2a313d;--text:#e6e9ef;--muted:#8b95a7;
-  --ok:#4cc38a;--info:#6ea8f7;--warn:#e5a04a;--bad:#f0776c;--chip:#242b36;--accent:#e6e9ef;}}
+  --ok:#4cc38a;--info:#6ea8f7;--warn:#e5a04a;--bad:#f0776c;--chip:#242b36;--accent:#e6e9ef;
+  --y-key:#7fb4f9;--y-str:#7fd6a4;--y-num:#eda95a;--y-var:#c3a6ff;--y-anchor:#f28db2;}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 h1{font-size:20px;margin:0;letter-spacing:-.01em}
@@ -47,7 +49,17 @@ td.act{text-align:right;white-space:nowrap}td.act button{padding:4px 10px;margin
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip);white-space:nowrap}
 .pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}
 code,.mono{font-family:var(--mono);font-size:12.5px}
-textarea#editor{width:100%;height:min(62vh,640px);font-family:var(--mono);font-size:13px;line-height:1.5;tab-size:2;white-space:pre;overflow:auto;resize:vertical}
+/* The editor is a transparent text box over a coloured copy of the same text, kept in step as you type. */
+.code{position:relative;height:min(62vh,640px);min-height:160px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden;resize:vertical;
+  font-family:var(--mono);font-size:13px;line-height:1.5;tab-size:2}
+.code:focus-within{outline:2px solid var(--info);outline-offset:1px}
+.code pre,.code textarea{position:absolute;inset:0;margin:0;padding:10px 12px;border:0;border-radius:0;font:inherit;line-height:inherit;tab-size:inherit;white-space:pre;letter-spacing:0;background:transparent}
+.code pre{overflow:hidden;color:var(--text);pointer-events:none}
+.code textarea{width:100%;height:100%;overflow:auto;resize:none;color:transparent;caret-color:var(--text);outline:0}
+.code textarea:focus{outline:0}
+.code textarea::selection{background:color-mix(in srgb,var(--info) 30%,transparent);color:transparent}
+.y-k{color:var(--y-key)}.y-s{color:var(--y-str)}.y-n{color:var(--y-num)}.y-v{color:var(--y-var);font-weight:600}
+.y-a{color:var(--y-anchor)}.y-c{color:var(--muted);font-style:italic}.y-p{color:var(--muted)}
 .once{border:1px solid var(--ok);border-radius:10px;padding:12px 14px;margin-top:12px;display:none}
 .once.on{display:block}
 .once .mono{font-size:14px;user-select:all;overflow-wrap:anywhere}
@@ -76,7 +88,7 @@ textarea#editor{width:100%;height:min(62vh,640px);font-family:var(--mono);font-s
   .row>.spacer{display:none}
   .row>button{flex:1 1 auto}
   input[type=text],input[type=password],select{font-size:16px}   /* below 16px a phone zooms in on focus */
-  textarea#editor{height:55vh;font-size:12.5px}
+  .code{height:55vh;font-size:12.5px}
   .once .mono{font-size:13px}
 }
 </style>
@@ -104,7 +116,7 @@ textarea#editor{width:100%;height:min(62vh,640px);font-family:var(--mono);font-s
       <button id="delFile" class="danger" style="display:none">Delete this file</button>
     </div>
     <div style="margin-top:12px"><label for="editor">Contents (YAML)</label>
-      <textarea id="editor" spellcheck="false" autocapitalize="none" wrap="off"></textarea></div>
+      <div class="code"><pre id="paint" aria-hidden="true"></pre><textarea id="editor" spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div>
     <div class="row mid" style="margin-top:10px">
       <button id="validate">Check</button>
       <button id="save" class="primary">Save</button>
@@ -206,7 +218,52 @@ function show(name) {
 // ---- configuration files
 const dirty = () => $("#editor").value !== loadedText;
 function leaveEditor() { return !dirty() || confirm("Discard the changes you have not saved?"); }
-function markDirty() { $("#dirty").textContent = dirty() ? "Not saved" : ""; }
+function markDirty() { $("#dirty").textContent = dirty() ? "Not saved" : ""; paint(); }
+
+// ---- YAML colouring: keys, strings, numbers, ${SECRETS} and {placeholders}, anchors, comments
+const Y = {
+  dq: /"(?:[^"\\]|\\.)*"?/y, sq: /'(?:[^']|'')*'?/y,
+  env: /\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/y, slot: /\{[a-z_]+\}/y,
+  anchor: /[&*][A-Za-z0-9_-]+/y, key: /([A-Za-z0-9_][\w.\/-]*)(\s*:)(?=\s|$)/y,
+  scalar: /(?:true|false|null|yes|no|on|off|~|-?\d+(?:\.\d+)?)(?=$|[\s,\]}])/iy,
+  word: /[\w.\/-]+/y,
+};
+const span = (cls, text) => `<span class="y-${cls}">${text}</span>`;
+function inString(text) {   // a string, with any ${NAME} or {placeholder} inside it picked out
+  return span("s", esc(text).replace(/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\{[a-z_]+\}/g, m => `</span>${span("v", m)}<span class="y-s">`));
+}
+function colourLine(line) {
+  let out = "", i = 0;
+  const lead = /^(\s*)((?:-\s+)*-?(?=\s|$))?/.exec(line);     // indentation and list dashes
+  out += lead[1] + (lead[2] ? span("p", lead[2]) : ""); i = lead[0].length;
+  const at = re => { re.lastIndex = i; return re.exec(line); };
+  while (i < line.length) {
+    const ch = line[i], prev = i ? line[i - 1] : " ", open = /[\s,\[{]/.test(prev) || i === lead[0].length;
+    let m;
+    if (ch === "#" && (/\s/.test(prev) || i === 0)) { out += span("c", esc(line.slice(i))); break; }
+    if (ch === '"' && open && (m = at(Y.dq))) out += inString(m[0]);
+    else if (ch === "'" && open && (m = at(Y.sq))) out += inString(m[0]);
+    else if (ch === "$" && (m = at(Y.env))) out += span("v", esc(m[0]));
+    else if (ch === "{" && (m = at(Y.slot))) out += span("v", esc(m[0]));
+    else if ((ch === "&" || ch === "*") && open && (m = at(Y.anchor))) out += span("a", esc(m[0]));
+    else if (open && (m = at(Y.key))) out += span("k", esc(m[1])) + span("p", esc(m[2]));
+    else if (open && (m = at(Y.scalar))) out += span("n", esc(m[0]));
+    else if ((m = at(Y.word))) out += esc(m[0]);
+    else { out += esc(ch); i++; continue; }
+    i += m[0].length;
+  }
+  return out;
+}
+let painting = 0;
+function paint() {
+  cancelAnimationFrame(painting);
+  painting = requestAnimationFrame(() => {
+    $("#paint").innerHTML = $("#editor").value.split("\n").map(colourLine).join("\n") + "\n ";   // the extra line keeps the last row scrollable
+    syncScroll();
+  });
+}
+function syncScroll() { $("#paint").scrollTop = $("#editor").scrollTop; $("#paint").scrollLeft = $("#editor").scrollLeft; }
+$("#editor").addEventListener("scroll", syncScroll);
 async function loadFiles(keep) {
   const c = await api("api/config");
   $("#roBanner").style.display = c.writable ? "none" : "";
