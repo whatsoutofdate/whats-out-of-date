@@ -14,14 +14,20 @@ Python/FastAPI, SQLite, one container. No agents on the monitored hosts.
 ## Install (any Docker host)
 
 ```bash
-git clone https://github.com/whatsoutofdate/whats-out-of-date.git /opt/whats-out-of-date && cd /opt/whats-out-of-date
-cp .env.example .env && nano .env                   # time zone; tokens can go here or on the settings page
-mkdir -p config/ssh data
-ssh-keygen -t ed25519 -N "" -C wood -f config/ssh/id_ed25519
-cp config/config.example.yaml config/config.yaml
+mkdir -p /opt/whats-out-of-date/config/ssh /opt/whats-out-of-date/data && cd /opt/whats-out-of-date
+RAW=https://raw.githubusercontent.com/whatsoutofdate/whats-out-of-date/main
+curl -fsSLO $RAW/docker-compose.yml
+curl -fsSL $RAW/.env.example -o .env
+curl -fsSL $RAW/config/config.example.yaml -o config/config.yaml
+ssh-keygen -t ed25519 -N "" -C wood -f config/ssh/id_ed25519   # only needed for items read over SSH
+nano .env                                           # time zone; tokens can go here or on the settings page
 nano config/config.yaml                             # your items and notification targets
-docker compose up -d --build
+docker compose up -d
+docker logs wood                                    # the generated admin password, shown once
 ```
+
+To update: `docker compose pull && docker compose up -d`. To build it yourself, clone the repository and
+run `docker compose up -d --build`. The image is published for amd64 and arm64.
 
 Dashboard: `http://<docker-host>:8099` (shown as `wood.lan` below). To serve it over HTTPS, put any reverse
 proxy in front of port 8099.
