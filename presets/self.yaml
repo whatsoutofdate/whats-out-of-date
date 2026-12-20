@@ -10,4 +10,17 @@ self:
     repo: whatsoutofdate/whats-out-of-date
     branch: main
   link: https://github.com/whatsoutofdate/whats-out-of-date
-  components: [python, openssl, os, fastapi, uvicorn, requests, paramiko, PyYAML, pypdf]
+  components:
+    - name: python
+      ignore_cves:
+        # Remove once the image's Python no longer matches it. An ignore applies to this one item only.
+        - id: CVE-2026-3087
+          reason: "Affects Python on Windows only (ZIP extraction with a drive path). This container runs Linux."
+    - openssl
+    - os
+    - fastapi
+    - uvicorn
+    - requests
+    - paramiko
+    - PyYAML
+    - pypdf
