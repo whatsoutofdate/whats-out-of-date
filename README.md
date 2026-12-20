@@ -39,7 +39,7 @@ contact in `data/known_hosts`; a changed key is refused until you delete that ho
 | Host | Setup | Notes |
 |---|---|---|
 | Proxmox nodes, Pi-hole LXCs, Ubuntu | `adduser --disabled-password patchwatch`, put the public key in `~patchwatch/.ssh/authorized_keys` | No sudo needed for `pveversion`, `apt-cache policy`, `pihole -v` |
-| Docker hosts | as above, plus a sudoers line: `patchwatch ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker image inspect *` and `docker: "sudo -n /usr/bin/docker"` on the item | Avoids adding the user to the `docker` group, which is root-equivalent |
+| Docker hosts | as above, plus a sudoers line: `patchwatch ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker image inspect *` and `docker: "sudo -n /usr/bin/docker"` on the item | Avoids adding the user to the `docker` group, which is root-equivalent. Enough for `preset: docker`; for `components` in containers use the locked-down probe below |
 | pfSense | System > User Manager: user with the key and the "User - System: Shell account access" privilege | `pfSense-upgrade -c` (latest version) needs an admin-group user; without it the installed version and CVEs still work |
 | Synology DSM | SSH only admits members of `administrators`; use a dedicated account and set `ssh.hosts.<ip>.user` | Only reads `/etc.defaults/VERSION` |
 
@@ -58,11 +58,31 @@ only sudo rule is the probe script. Items use `host:` = the node and `ctid:` = t
 `proxmox-probe`, `pihole-probe`, `pihole-docker-probe`, `frigate-probe` and `docker` presets. If a container
 moves to another node, change its `host:`. To add a probe, add a `case` branch to the script on each node.
 
-**Other Linux hosts** use `host-scripts/patchwatch-host-probe` as the key's forced command. It runs
-unprivileged and answers two fixed questions: `os` and `ik-llama-build`. The second reads the build's commit
-through one exact sudo rule (`patchwatch ALL=(<build user>) NOPASSWD: <path>/llama-server --version`; set the user and path at the top of the script). Software built
-from source has no version number, so the `ik-llama` preset compares that commit with the newest one upstream
-and reports how many commits behind it is.
+## Linux and Docker hosts: the same locked-down command
+
+A plain Linux or Docker host can be locked down the same way, which is the safer choice for Docker hosts:
+reading versions inside containers needs `docker exec`, and a shell account allowed to run that is as good as root.
+
+1. Install `host-scripts/patchwatch-host-probe` as `/usr/local/sbin/patchwatch-probe` (root-owned, mode 755) and
+   `host-scripts/patchwatch-gate` as `/usr/local/bin/patchwatch-gate`.
+2. Give the `patchwatch` user one sudo rule: `patchwatch ALL=(root) NOPASSWD: /usr/local/sbin/patchwatch-probe`.
+3. Put the key in a root-owned `authorized_keys` as `command="/usr/local/bin/patchwatch-gate",restrict ssh-ed25519 ...`.
+4. Tell PatchWatch the host answers probes instead of shell commands:
+
+```yaml
+ssh:
+  hosts:
+    192.168.0.20: {probe: true}
+```
+
+The probes are `os`, `docker-image <container>` and `component <container|-> <name>`, with the same fixed list
+of components as on a Proxmox node. Items on that host need no other change: `preset: docker` and `components:`
+pick the probe automatically.
+
+The script also has an optional `ik-llama-build` probe for [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp)
+built from source: set the build's user and binary at the top of the script. Software built from source has no
+version number, so the `ik-llama` preset compares the build's commit with the newest one upstream and reports
+how many commits behind it is.
 
 Do not point SSH items at a host until its account exists: repeated failed logins can trip
 sshguard (pfSense) or auto-block (Synology) against PatchWatch's address.
@@ -119,11 +139,19 @@ cve:    "cpe:2.3:a:vendor:product:{version}:*:*:*:*:*:*:*"       # NVD
 eol:    {product: proxmox-ve}                             # endoflife.date slug
 ```
 
-**Components** - what each item is built on. Add `components: [php, nginx, os]` to an item that has `host`
-(its Proxmox node), `ctid` and, for Docker, `container`. Each entry becomes a child item whose version is read
-inside the container by the node's `patchwatch-probe component` query, then checked for the latest release in
-its branch, end of life and CVEs. Names: `php nginx openresty node python openssl java mongodb mariadb postgres`,
-plus `os` (the image's base OS) and `host-os` (the LXC). The Components filter on the dashboard groups them by
+**Components** - what each item is built on. Add `components: [php, nginx, os]` to an item that has a `host`.
+Each entry becomes a child item whose version is read where the application runs, then checked for the latest
+release in its branch, end of life and CVEs. Where that is depends on the item:
+
+| The item has | The command runs |
+|---|---|
+| `host` | on that host, over SSH |
+| `host` + `container` | in that Docker container (`docker exec`; set `docker: "sudo -n /usr/bin/docker"` if the SSH user needs sudo) |
+| `host` + `ctid` (+ `container`) | in that LXC on a Proxmox node, and in the Docker container inside it, through the node's `patchwatch-probe` |
+
+On a host marked `probe: true` (see above) the first two go through its probe script instead of a shell.
+Names: `php nginx openresty node python openssl java mongodb mariadb postgres`,
+plus `os` (the image's base OS) and `host-os` (the host or LXC itself). The Components filter on the dashboard groups them by
 technology, which answers "what uses PHP?". Component CVEs only reach the Homer card when critical or known to be
 exploited, and new component releases never notify, because the fix is a newer image from the maintainer.
 Use `{name: python, cve: false}` where a distribution patches a package without changing its version

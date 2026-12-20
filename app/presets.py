@@ -72,9 +72,10 @@ def load_presets(user_dir: str = "") -> dict:
     return done
 
 
-# Technologies an item relies on. `components: [php, nginx, os]` on an item (it needs host + ctid, and
-# container when the app runs in Docker) adds one tracked child per entry, measured inside the container
-# through patchwatch-probe. `os` is the image's base OS, `host-os` the LXC itself.
+# Technologies an item relies on. `components: [php, nginx, os]` on an item with a `host` adds one tracked
+# child per entry, measured where the application runs (see transport.py: on the host, in a Docker
+# container, or in an LXC on a Proxmox node). `probe` names the command in transport.COMMANDS when it
+# differs from the component's own name. `os` is the image's base OS, `host-os` the host or LXC itself.
 def _cpe(*pairs):
     return [{"nvd": "cpe:2.3:a:" + p + ":{version}:*:*:*:*:*:*:*"} for p in pairs]
 

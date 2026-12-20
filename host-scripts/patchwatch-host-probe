@@ -1,22 +1,71 @@
 #!/bin/sh
-# Forced command for the PatchWatch SSH key on a plain Linux host (not a Proxmox node).
-# The key can ask the fixed questions below and nothing else. Runs unprivileged.
+# PatchWatch read-only probes for a plain Linux or Docker host (not a Proxmox node).
+# Install as /usr/local/sbin/patchwatch-probe, root-owned, with patchwatch-gate as the SSH key's
+# forced command: the gate passes a probe name and up to three plain words, and this script runs
+# as root through one sudo rule. It takes a probe name from the fixed list below and, where
+# needed, a plain container name, and never passes anything to a shell.
 set -eu
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-# ik_llama.cpp is built from source in another user's home, so its version is read as that user
-# through one exact sudo rule (see /etc/sudoers.d/patchwatch). Set both to match your build, or
-# delete the ik-llama-build branch below if you do not run it.
-IK_LLAMA_USER=llama
-IK_LLAMA_BIN=/home/llama/ik_llama.cpp/build/bin/llama-server
+# Optional: ik_llama.cpp built from source in a user's home. Its version is read as that user,
+# never as root. Leave IK_LLAMA_BIN empty if you do not run it.
+IK_LLAMA_USER=
+IK_LLAMA_BIN=
 
-case "${SSH_ORIGINAL_COMMAND:-}" in
-    "patchwatch-probe os")
-        exec cat /etc/os-release ;;
-    "patchwatch-probe ik-llama-build")
-        exec sudo -n -u "$IK_LLAMA_USER" "$IK_LLAMA_BIN" --version 2>&1 ;;
+die() { echo "patchwatch-probe: $1" >&2; exit 2; }
+args() { [ "$#" -eq 2 ] && [ "$1" -eq "$2" ] || die "wrong number of arguments"; }
+need_name() {
+    case "$name" in ''|-*|*[!A-Za-z0-9_.-]*) die "bad container name" ;; esac
+    [ "${#name}" -le 64 ] || die "container name too long"
+}
+
+probe=${1:-}; name=${2:-}; comp=${3:-}
+
+# Run a fixed command where the application lives: inside docker container $name, or on this host
+# when the container name is "-". stderr is kept: some tools print versions there.
+inside() {
+    if [ "$name" = "-" ]; then
+        "$@" 2>&1
+    else
+        docker exec "$name" "$@" 2>&1
+    fi
+}
+
+case "$probe" in
+    os)
+        args $# 1; exec cat /etc/os-release ;;
+    docker-image)
+        args $# 2; need_name
+        info=$(docker inspect --type container --format \
+            '{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{index . "org.opencontainers.image.version"}}{{end}}' "$name")
+        id=$(printf '%s' "$info" | cut -d'|' -f2)
+        hex=${id#sha256:}
+        case "$hex" in ''|*[!0-9a-f]*) die "unexpected docker output" ;; esac
+        [ "${#hex}" -eq 64 ] || die "unexpected docker output"
+        digests=$(docker image inspect --format '{{join .RepoDigests ","}}' "sha256:$hex" 2>/dev/null || true)
+        printf '%s|%s\n' "$info" "$digests" ;;
+    component)
+        # component <container|-> <name>: version of one technology, from a fixed list
+        args $# 3
+        [ "$name" = "-" ] || need_name
+        case "$comp" in
+            php)      inside php -v ;;
+            nginx)    inside nginx -v ;;
+            node)     inside node --version ;;
+            python)   inside python3 --version ;;
+            openssl)  inside openssl version ;;
+            java)     inside java -version ;;
+            mongodb)  inside mongod --version ;;
+            mariadb)  inside mariadb --version || inside mysql --version ;;
+            postgres) inside postgres --version || inside psql --version ;;
+            os)       inside cat /etc/os-release ;;
+            *)        die "unknown component" ;;
+        esac ;;
+    ik-llama-build)
+        args $# 1
+        [ -n "$IK_LLAMA_USER" ] && [ -n "$IK_LLAMA_BIN" ] || die "ik-llama-build is not configured"
+        exec runuser -u "$IK_LLAMA_USER" -- "$IK_LLAMA_BIN" --version 2>&1 ;;
     *)
-        echo "patchwatch: command not allowed" >&2
-        exit 126 ;;
+        die "unknown probe" ;;
 esac

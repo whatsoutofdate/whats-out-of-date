@@ -31,6 +31,7 @@ ssh:
   key_file: /config/ssh/id_ed25519
   hosts:
     {}                             # per-host overrides, e.g.  192.168.0.20: {user: pwatch, port: 2222}
+                                   # {probe: true} = the key is locked to host-scripts/patchwatch-host-probe
 
 # Every item: name, group, then either a preset (built-in, or your own in config/presets/; see README) or your own
 # detect / latest / cve blocks. Anything set on the item replaces that part of the preset.
@@ -59,21 +60,22 @@ items:
   # - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
   #
   # A container on a Docker host. A version tag (or version_from: label) gives a version and CVE matching;
-  # a :latest-style tag is compared by image digest only.
+  # a :latest-style tag is compared by image digest only. `components` tracks what the item is built on
+  # (php, nginx, openresty, node, python, openssl, java, mongodb, mariadb, postgres, os, host-os): `os` is
+  # the image's base OS, `host-os` the host itself. Use {name: python, cve: false} where the distribution
+  # patches a package without changing its version.
   # - name: Homer
   #   group: Apps
   #   preset: docker
   #   host: 192.168.0.20
   #   container: homer
-  #   docker: "sudo -n /usr/bin/docker"
+  #   docker: "sudo -n /usr/bin/docker"     # not needed when the host is locked to the probe script
   #   version_from: label
   #   latest: {type: github_release, repo: bastienwirtz/homer}
+  #   components: [os, host-os]
 
   # ---- Proxmox: nodes and the LXCs on them, through the node's locked-down patchwatch-probe
   # (README, "Proxmox nodes"). host = the node, ctid = the container ID, container = a Docker container in it.
-  # `components` tracks what an item is built on (php, nginx, openresty, node, python, openssl, java,
-  # mongodb, mariadb, postgres, os, host-os). `os` is the image's base OS, `host-os` the LXC itself.
-  # Use {name: python, cve: false} where the distribution patches a package without changing its version.
   # - {name: Proxmox pve1, group: Hosts, preset: proxmox-probe, host: 192.168.0.30, link: "https://192.168.0.30:8006"}
   # - name: Frigate
   #   group: Home

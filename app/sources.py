@@ -6,6 +6,7 @@ import threading
 import requests
 import urllib3
 
+from . import transport
 from .presets import OS_PRODUCTS
 from .util import jpath, to_date, vnorm, vtuple
 
@@ -200,18 +201,17 @@ def _detect_docker(item, spec, ctx):
     docker = spec.get("docker") or "docker"
     if docker.startswith("{"):
         docker = "docker"
-    name = spec["container"]
-    ctid = str(spec.get("ctid", ""))
+    name = transport.check_name(spec["container"])
     digests = None
-    if ctid.isdigit():
-        # LXC on a Proxmox node: the node's locked-down patchwatch-probe returns everything in one call
-        out = ctx.ssh.run(spec["host"], f"patchwatch-probe docker-image {ctid} {name}").strip()
+    probe = transport.docker_image_command(spec["host"], spec.get("ctid"), name, ctx.ssh.cfg)
+    if probe:
+        # a host locked to a probe script (Proxmox node or Docker host) returns everything in one call
+        out = ctx.ssh.run(spec["host"], probe).strip()
         if out.count("|") < 3:
             raise ValueError(out[:160] or "no output from patchwatch-probe")
         image, image_id, label, digests = (p.strip() for p in out.split("|", 3))
     else:
-        fmt = '{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{index . "org.opencontainers.image.version"}}{{end}}'
-        out = ctx.ssh.run(spec["host"], f"{docker} inspect --format '{fmt}' {name}").strip()
+        out = ctx.ssh.run(spec["host"], f"{docker} inspect --format '{transport.DOCKER_FORMAT}' {name}").strip()
         if out.count("|") < 2:
             raise ValueError(out[:160] or "no output from docker inspect")
         image, image_id, label = (p.strip() for p in out.split("|", 2))

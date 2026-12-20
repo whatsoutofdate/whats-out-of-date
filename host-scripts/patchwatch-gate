@@ -1,6 +1,7 @@
 #!/bin/sh
 # Forced command for the PatchWatch SSH key: the only thing this key can do is
-# run patchwatch-probe with up to four plain-word arguments.
+# run patchwatch-probe with up to four plain-word arguments. Used on Proxmox nodes (with
+# patchwatch-probe) and on plain Linux or Docker hosts (with patchwatch-host-probe).
 set -eu
 cmd=${SSH_ORIGINAL_COMMAND:-}
 case "$cmd" in

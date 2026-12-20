@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import notify, sources, vuln
+from . import notify, sources, transport, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -53,7 +53,7 @@ class Engine:
                 merged["cve"] = [{"nvd": cve}] if isinstance(cve, str) else [cve] if isinstance(cve, dict) else cve
                 merged["id"] = it.get("id") or slug(it["name"])
                 items.append(merged)
-                items.extend(self._children(merged))
+                items.extend(self._children(merged, raw.get("ssh") or {}))
             for pos, merged in enumerate(items):
                 merged["position"] = pos
             self.settings, self.ssh_cfg, self.items = raw.get("settings") or {}, raw.get("ssh") or {}, items
@@ -73,7 +73,7 @@ class Engine:
                  it.get("parent", ""), it.get("component", ""), it.get("label", "")))
 
     @staticmethod
-    def _children(parent: dict) -> list:
+    def _children(parent: dict, ssh_cfg: dict) -> list:
         """One tracked child item per entry in the parent's `components` list."""
         out = []
         for entry in parent.get("components") or []:
@@ -82,11 +82,15 @@ class Engine:
             cat = COMPONENTS.get(key)
             if not cat:
                 raise ValueError(f"item {parent['name']!r}: unknown component {key!r}")
-            if not parent.get("host") or not str(parent.get("ctid", "")).isdigit():
-                raise ValueError(f"item {parent['name']!r}: components need host (the Proxmox node) and ctid")
-            where = "-" if cat.get("host") else str(spec.get("container") or parent.get("container") or "-")
-            detect = {"type": "ssh", "host": parent["host"],
-                      "command": f"patchwatch-probe component {parent['ctid']} {where} {cat.get('probe', key)}"}
+            if not parent.get("host"):
+                raise ValueError(f"item {parent['name']!r}: components need host (the machine to ask over SSH)")
+            container = "" if cat.get("host") else str(spec.get("container") or parent.get("container") or "")
+            try:
+                command = transport.component_command(cat.get("probe", key), parent["host"], parent.get("ctid"),
+                                                      container, parent.get("docker"), ssh_cfg)
+            except ValueError as e:
+                raise ValueError(f"item {parent['name']!r}: {e}") from None
+            detect = {"type": "ssh", "host": parent["host"], "command": command}
             if cat.get("os"):
                 detect["os_release"] = True
             else:
