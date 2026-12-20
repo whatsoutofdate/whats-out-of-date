@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings - PatchWatch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f4f5f7;--panel:#fff;--line:#e1e4ea;--text:#1c2330;--muted:#667085;
+  --ok:#1f8a5b;--info:#2563b8;--warn:#b7690f;--bad:#c2372d;--chip:#eef0f4;--accent:#1c2330;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#12151b;--panel:#1a1f28;--line:#2a313d;--text:#e6e9ef;--muted:#8b95a7;
+  --ok:#4cc38a;--info:#6ea8f7;--warn:#e5a04a;--bad:#f0776c;--chip:#242b36;--accent:#e6e9ef;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1{font-size:20px;margin:0;letter-spacing:-.01em}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 14px;border-radius:8px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover,.btn:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.55;cursor:default}
+input[type=text],input[type=password],select,textarea{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--info);outline-offset:1px}
+label{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
+.msg{margin-top:10px;font-size:13px;min-height:19px}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+header{display:flex;align-items:center;gap:12px;padding:18px 28px 6px;flex-wrap:wrap}
+h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:10px}
+.spacer{flex:1}
+main{padding:10px 28px 60px;max-width:1080px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 16px}
+nav button{border-radius:999px;padding:5px 14px}
+nav button.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 4px}
+.card p{color:var(--muted);margin:0 0 12px;font-size:13px;max-width:78ch}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.row.mid{align-items:center}
+table{width:100%;border-collapse:collapse;margin-top:6px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.act{text-align:right;white-space:nowrap}td.act button{padding:4px 10px;margin-left:6px}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip);white-space:nowrap}
+.pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}
+code,.mono{font-family:var(--mono);font-size:12.5px}
+textarea#editor{width:100%;height:min(62vh,640px);font-family:var(--mono);font-size:13px;line-height:1.5;tab-size:2;white-space:pre;overflow:auto;resize:vertical}
+.once{border:1px solid var(--ok);border-radius:10px;padding:12px 14px;margin-top:12px;display:none}
+.once.on{display:block}
+.once .mono{font-size:14px;user-select:all;overflow-wrap:anywhere}
+.banner{background:var(--panel);border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px 14px;margin:0 0 14px}
+.empty{color:var(--muted);padding:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>PatchWatch<span>Settings</span></h1>
+  <div class="spacer"></div>
+  <span id="who" style="color:var(--muted)"></span>
+  <a class="btn" href="./">Dashboard</a>
+  <button id="logout">Sign out</button>
+</header>
+<main>
+<nav id="tabs"></nav>
+
+<section id="s-config">
+  <div id="roBanner" class="banner" style="display:none">The config folder is read-only, so changes cannot be saved from here. In <code>docker-compose.yml</code> change <code>./config:/config:ro</code> to <code>./config:/config</code> and recreate the container.</div>
+  <div class="card">
+    <h2>Configuration files</h2>
+    <p>What PatchWatch tracks and how it tells you. A file is checked before it is saved, and the version it replaces is kept in <code>data/config-backups</code>. Changes apply at once. Secrets are written as <code>${NAME}</code> here and given a value under Secrets.</p>
+    <div class="row">
+      <div><label for="file">File</label><select id="file"></select></div>
+      <button id="newPreset">New preset file</button>
+      <div class="spacer"></div>
+      <button id="delFile" class="danger" style="display:none">Delete this file</button>
+    </div>
+    <div style="margin-top:12px"><label for="editor">Contents (YAML)</label>
+      <textarea id="editor" spellcheck="false" autocapitalize="none" wrap="off"></textarea></div>
+    <div class="row mid" style="margin-top:10px">
+      <button id="validate">Check</button>
+      <button id="save" class="primary">Save</button>
+      <button id="revert">Discard changes</button>
+      <span id="dirty" style="color:var(--muted)"></span>
+    </div>
+    <div class="msg" id="cfgMsg" role="status"></div>
+  </div>
+</section>
+
+<section id="s-secrets">
+  <div class="card">
+    <h2>Secrets</h2>
+    <p>Tokens and passwords that the configuration refers to as <code>${NAME}</code>. A value saved here is kept on the server and never shown again. A value set in the container's environment (<code>.env</code>) takes priority over one saved here.</p>
+    <table><thead><tr><th>Name</th><th>Value comes from</th><th></th></tr></thead><tbody id="secretRows"></tbody></table>
+    <div class="row" style="margin-top:14px">
+      <div><label for="secName">Name</label><input type="text" id="secName" placeholder="HA_TOKEN" spellcheck="false" autocapitalize="characters" size="22"></div>
+      <div style="flex:1;min-width:220px"><label for="secValue">Value</label><input type="password" id="secValue" autocomplete="off" style="width:100%"></div>
+      <button id="secSave" class="primary">Save secret</button>
+    </div>
+    <div class="msg" id="secMsg" role="status"></div>
+  </div>
+</section>
+
+<section id="s-users">
+  <div class="card">
+    <h2>Users</h2>
+    <p>An admin can change everything here. A viewer can see the dashboard and start checks, nothing else. User names are not case sensitive; passwords are.</p>
+    <table><thead><tr><th>User</th><th>Role</th><th></th></tr></thead><tbody id="userRows"></tbody></table>
+    <div class="row" style="margin-top:14px">
+      <div><label for="uName">User name</label><input type="text" id="uName" spellcheck="false" autocapitalize="none" autocomplete="off" size="18"></div>
+      <div><label for="uRole">Role</label><select id="uRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+      <div><label for="uPass">Password (empty: generate one)</label><input type="password" id="uPass" autocomplete="new-password" size="22"></div>
+      <button id="uAdd" class="primary">Add user</button>
+    </div>
+    <div class="msg" id="userMsg" role="status"></div>
+    <div class="once" id="userOnce"></div>
+  </div>
+</section>
+
+<section id="s-keys">
+  <div class="card">
+    <h2>API keys</h2>
+    <p>For scripts, agents and integrations such as a Home Assistant sensor. Send one as <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-API-Key: &lt;key&gt;</code>. A viewer key can read everything and start checks; an admin key can also change settings. A key is shown once, when it is created.</p>
+    <table><thead><tr><th>Name</th><th>Role</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody id="keyRows"></tbody></table>
+    <div class="row" style="margin-top:14px">
+      <div><label for="kName">What will use it</label><input type="text" id="kName" placeholder="Home Assistant sensor" size="26"></div>
+      <div><label for="kRole">Role</label><select id="kRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+      <button id="kAdd" class="primary">Create key</button>
+    </div>
+    <div class="msg" id="keyMsg" role="status"></div>
+    <div class="once" id="keyOnce"></div>
+  </div>
+</section>
+
+<section id="s-account">
+  <div class="card">
+    <h2>Your password</h2>
+    <p id="pwNote">At least 10 characters. Changing it signs out your other browsers.</p>
+    <form id="pwForm" class="row" autocomplete="on">
+      <input type="text" name="username" id="pwUser" autocomplete="username" hidden>
+      <div><label for="pwCur">Current password</label><input type="password" id="pwCur" autocomplete="current-password" required></div>
+      <div><label for="pwNew">New password</label><input type="password" id="pwNew" autocomplete="new-password" minlength="10" required></div>
+      <div><label for="pwNew2">New password again</label><input type="password" id="pwNew2" autocomplete="new-password" minlength="10" required></div>
+      <button class="primary">Change password</button>
+    </form>
+    <div class="msg" id="pwMsg" role="status"></div>
+  </div>
+</section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+let me = null, loadedText = "", currentFile = "";
+
+async function api(url, method = "GET", body) {
+  const opt = {method, headers: {"X-PatchWatch": "1"}};
+  if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(url, opt);
+  if (r.status === 401) { location.href = "login"; throw new Error("signed out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
+  return data;
+}
+function say(id, text, kind) { const el = $(id); el.textContent = text || ""; el.className = "msg " + (kind || ""); }
+function once(id, html) { const el = $(id); el.innerHTML = html; el.classList.toggle("on", !!html); }
+const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
+
+// ---- tabs
+const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["users", "Users", true], ["keys", "API keys", true], ["account", "Account", false]];
+function show(name) {
+  if (name !== "config" && !leaveEditor()) return;
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === name));
+  history.replaceState(null, "", "#" + name);
+  ({config: loadFiles, secrets: loadSecrets, users: loadUsers, keys: loadKeys, account: () => {}})[name]();
+}
+
+// ---- configuration files
+const dirty = () => $("#editor").value !== loadedText;
+function leaveEditor() { return !dirty() || confirm("Discard the changes you have not saved?"); }
+function markDirty() { $("#dirty").textContent = dirty() ? "Not saved" : ""; }
+async function loadFiles(keep) {
+  const c = await api("api/config");
+  $("#roBanner").style.display = c.writable ? "none" : "";
+  $("#save").disabled = !c.writable;
+  $("#file").innerHTML = c.files.map(f => `<option>${esc(f)}</option>`).join("");
+  if (keep && c.files.includes(keep)) $("#file").value = keep;
+  await openFile($("#file").value);
+  if (c.error) say("#cfgMsg", "The configuration in use has a problem: " + c.error, "bad");
+}
+async function openFile(name) {
+  const f = await api("api/config/file?name=" + encodeURIComponent(name));
+  currentFile = name; loadedText = f.text; $("#editor").value = f.text; markDirty(); say("#cfgMsg", "");
+  $("#delFile").style.display = name.startsWith("presets/") ? "" : "none";
+}
+$("#file").onchange = async () => { if (leaveEditor()) await openFile($("#file").value); else $("#file").value = currentFile; };
+$("#editor").addEventListener("input", markDirty);
+$("#editor").addEventListener("keydown", e => {   // Tab indents with two spaces instead of leaving the editor
+  if (e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  const t = e.target, at = t.selectionStart;
+  t.setRangeText("  ", at, t.selectionEnd, "end"); markDirty();
+});
+$("#revert").onclick = () => { $("#editor").value = loadedText; markDirty(); say("#cfgMsg", ""); };
+$("#validate").onclick = async () => {
+  try {
+    const r = await api("api/config/validate", "POST", {name: currentFile, text: $("#editor").value});
+    say("#cfgMsg", r.ok ? "No problems found." : r.error, r.ok ? "ok" : "bad");
+  } catch (e) { say("#cfgMsg", e.message, "bad"); }
+};
+$("#save").onclick = async () => {
+  try {
+    await api("api/config/file", "PUT", {name: currentFile, text: $("#editor").value});
+    loadedText = $("#editor").value; markDirty(); say("#cfgMsg", "Saved and in use.", "ok");
+  } catch (e) { say("#cfgMsg", e.message, "bad"); }
+};
+$("#newPreset").onclick = async () => {
+  if (!leaveEditor()) return;
+  let name = prompt("Name for the new preset file (letters, digits, dashes):", "mine");
+  if (!name) return;
+  name = "presets/" + name.trim().replace(/\.ya?ml$/i, "") + ".yaml";
+  const text = "# Your own presets. Each entry is a preset name; see the README for the fields.\n# myapp:\n#   detect: {type: http, url: '{url}/api/status', json: app.version}\n#   latest: {type: github_release, repo: owner/myapp}\n";
+  try {
+    await api("api/config/file", "PUT", {name, text});
+    await loadFiles(name); say("#cfgMsg", "Created " + name + ".", "ok");
+  } catch (e) { say("#cfgMsg", e.message, "bad"); }
+};
+$("#delFile").onclick = async () => {
+  if (!confirm(`Delete ${currentFile}? A copy is kept in data/config-backups.`)) return;
+  try { await api("api/config/file?name=" + encodeURIComponent(currentFile), "DELETE"); loadedText = $("#editor").value; await loadFiles(); say("#cfgMsg", "Deleted.", "ok"); }
+  catch (e) { say("#cfgMsg", e.message, "bad"); }
+};
+window.addEventListener("beforeunload", e => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---- secrets
+const SOURCE = {environment: ["ok", "Environment (.env)"], stored: ["ok", "Saved here"], missing: ["bad", "Not set"]};
+async function loadSecrets() {
+  const rows = await api("api/secrets");
+  $("#secretRows").innerHTML = rows.map(s => `<tr><td class="mono">${esc(s.name)}${s.used ? "" : ' <span class="pill mute">not used in the configuration</span>'}</td>
+    <td><span class="pill ${SOURCE[s.source][0]}">${SOURCE[s.source][1]}</span>${s.source === "environment" && s.stored ? ' <span class="pill mute">a saved value is being overridden</span>' : ""}</td>
+    <td class="act"><button data-set="${esc(s.name)}">${s.stored ? "Replace" : "Set"}</button>${s.stored ? `<button class="danger" data-del="${esc(s.name)}">Remove</button>` : ""}</td></tr>`).join("")
+    || '<tr><td colspan="3" class="empty">The configuration does not refer to any ${NAME} yet.</td></tr>';
+}
+$("#secretRows").onclick = async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.set) { $("#secName").value = b.dataset.set; $("#secValue").value = ""; $("#secValue").focus(); }
+  if (b.dataset.del && confirm(`Remove the saved value of ${b.dataset.del}?`)) {
+    try { await api("api/secrets/" + encodeURIComponent(b.dataset.del), "DELETE"); say("#secMsg", "Removed.", "ok"); loadSecrets(); }
+    catch (err) { say("#secMsg", err.message, "bad"); }
+  }
+};
+$("#secSave").onclick = async () => {
+  const name = $("#secName").value.trim().toUpperCase(), value = $("#secValue").value;
+  if (!name || !value) return say("#secMsg", "Give a name and a value.", "bad");
+  try { await api("api/secrets/" + encodeURIComponent(name), "PUT", {value}); $("#secValue").value = ""; $("#secName").value = ""; say("#secMsg", `Saved ${name}. It is in use now.`, "ok"); loadSecrets(); }
+  catch (e) { say("#secMsg", e.message, "bad"); }
+};
+
+// ---- users
+async function loadUsers() {
+  const users = await api("api/users");
+  $("#userRows").innerHTML = users.map(u => `<tr><td>${esc(u.name)}${u.name.toLowerCase() === me.name.toLowerCase() ? ' <span class="pill mute">you</span>' : ""}</td>
+    <td>${u.fixed ? '<span class="pill mute">Admin, set by PW_AUTH</span>' : `<select data-role="${esc(u.name)}" aria-label="Role of ${esc(u.name)}"><option value="viewer"${u.role === "viewer" ? " selected" : ""}>Viewer</option><option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option></select>`}</td>
+    <td class="act">${u.fixed ? "" : `<button data-reset="${esc(u.name)}">New password</button><button class="danger" data-del="${esc(u.name)}">Delete</button>`}</td></tr>`).join("");
+}
+const shown = (name, password) => `<b>Password for ${esc(name)}</b> - shown once, copy it now:<div class="mono" style="margin-top:6px">${esc(password)}</div>`;
+$("#userRows").onchange = async e => {
+  const name = e.target.dataset.role; if (!name) return;
+  try { await api("api/users/" + encodeURIComponent(name), "PATCH", {role: e.target.value}); say("#userMsg", `${name} is now ${e.target.value === "admin" ? "an admin" : "a viewer"}.`, "ok"); }
+  catch (err) { say("#userMsg", err.message, "bad"); }
+  loadUsers();
+};
+$("#userRows").onclick = async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  try {
+    if (b.dataset.reset && confirm(`Give ${b.dataset.reset} a new generated password? The current one stops working.`)) {
+      const r = await api("api/users/" + encodeURIComponent(b.dataset.reset), "PATCH", {generate: true});
+      once("#userOnce", shown(b.dataset.reset, r.password)); say("#userMsg", "");
+      if (b.dataset.reset.toLowerCase() === me.name.toLowerCase()) say("#userMsg", "That was your own account: sign in again with the new password.", "ok");
+    }
+    if (b.dataset.del && confirm(`Delete the user ${b.dataset.del}?`)) {
+      await api("api/users/" + encodeURIComponent(b.dataset.del), "DELETE"); once("#userOnce", ""); say("#userMsg", "Deleted.", "ok"); loadUsers();
+    }
+  } catch (err) { say("#userMsg", err.message, "bad"); }
+};
+$("#uAdd").onclick = async () => {
+  const name = $("#uName").value.trim(), password = $("#uPass").value;
+  if (!name) return say("#userMsg", "Give a user name.", "bad");
+  try {
+    const r = await api("api/users", "POST", {name, role: $("#uRole").value, password: password || null});
+    $("#uName").value = ""; $("#uPass").value = ""; say("#userMsg", `Added ${name}.`, "ok");
+    once("#userOnce", r.password ? shown(name, r.password) : ""); loadUsers();
+  } catch (e) { say("#userMsg", e.message, "bad"); }
+};
+
+// ---- API keys
+async function loadKeys() {
+  const keys = await api("api/keys");
+  $("#keyRows").innerHTML = keys.map(k => `<tr><td>${esc(k.name)}</td><td><span class="pill ${k.role === "admin" ? "warn" : "mute"}">${k.role === "admin" ? "Admin" : "Viewer"}</span></td>
+    <td>${esc(when(k.created))}</td><td>${esc(when(k.last_used))}</td><td class="act"><button class="danger" data-del="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button></td></tr>`).join("")
+    || '<tr><td colspan="5" class="empty">No API keys yet.</td></tr>';
+}
+$("#keyRows").onclick = async e => {
+  const b = e.target.closest("button"); if (!b || !confirm(`Revoke the key "${b.dataset.name}"? Whatever uses it stops working.`)) return;
+  try { await api("api/keys/" + encodeURIComponent(b.dataset.del), "DELETE"); once("#keyOnce", ""); say("#keyMsg", "Revoked.", "ok"); loadKeys(); }
+  catch (err) { say("#keyMsg", err.message, "bad"); }
+};
+$("#kAdd").onclick = async () => {
+  const name = $("#kName").value.trim();
+  if (!name) return say("#keyMsg", "Say what will use the key, so you can tell them apart later.", "bad");
+  try {
+    const r = await api("api/keys", "POST", {name, role: $("#kRole").value});
+    $("#kName").value = ""; say("#keyMsg", "");
+    once("#keyOnce", `<b>Key for ${esc(r.name)}</b> - shown once, copy it now:<div class="mono" style="margin-top:6px">${esc(r.token)}</div>`); loadKeys();
+  } catch (e) { say("#keyMsg", e.message, "bad"); }
+};
+
+// ---- account
+$("#pwForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if ($("#pwNew").value !== $("#pwNew2").value) return say("#pwMsg", "The two new passwords differ.", "bad");
+  try { await api("api/me/password", "POST", {current: $("#pwCur").value, new: $("#pwNew").value}); e.target.reset(); $("#pwUser").value = me.name; say("#pwMsg", "Password changed.", "ok"); }
+  catch (err) { say("#pwMsg", err.message, "bad"); }
+});
+$("#logout").onclick = async () => { if (!leaveEditor()) return; loadedText = $("#editor").value; await api("api/logout", "POST"); location.href = "login"; };
+
+(async () => {
+  me = await api("api/me");
+  $("#who").textContent = me.login ? `${me.name} (${me.role})` : "Login is off (PW_AUTH=off)";
+  $("#pwUser").value = me.name;
+  if (!me.login) $("#logout").style.display = "none";
+  if (!me.can_change_password) { $("#pwForm").style.display = "none"; $("#pwNote").textContent = me.login ? "This account's password is set by PW_AUTH in the container's environment, so it is changed there." : "There are no passwords while the login is off."; }
+  const tabs = TABS.filter(t => me.role === "admin" || !t[2]);
+  $("#tabs").innerHTML = tabs.map(t => `<button data-t="${t[0]}">${t[1]}</button>`).join("");
+  $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };
+  const want = location.hash.slice(1);
+  show(tabs.some(t => t[0] === want) ? want : tabs[0][0]);
+})();
+</script>
+</body>
+</html>

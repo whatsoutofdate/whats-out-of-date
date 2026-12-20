@@ -1,28 +1,39 @@
 """HTTP API + dashboard."""
 import logging
 import os
+import re
+import shutil
 import threading
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from . import notify, vuln
+from . import auth as authmod
+from . import configfiles, notify, vuln
 from .auth import Auth
 from .engine import Engine, short
+from .util import env_names
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 HERE = os.path.dirname(__file__)
 engine = Engine(os.environ.get("PW_CONFIG", "/config/config.yaml"), os.environ.get("PW_DATA", "/data"))
 auth = Auth(engine.data_dir, os.environ.get("PW_AUTH", ""))  # see auth.py: generated password unless PW_AUTH says otherwise
-OPEN_PATHS = {"/healthz", "/badge.svg"}
-# Read-only status for a Homer card or a Home Assistant sensor, which cannot log in. They name every
-# tracked item, so they need the login too unless PW_PUBLIC_STATUS=true.
+files = configfiles.Files(engine.config_path, engine.data_dir)
+OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login"}
+# Read-only status for a Homer card or a Home Assistant sensor. They name every tracked item, so they
+# need a login or an API key too, unless PW_PUBLIC_STATUS=true.
 STATUS_PATHS = {"/api/containers", "/api/v1/checks/", "/api/summary"}
-if os.environ.get("PW_PUBLIC_STATUS", "").strip().lower() in ("1", "true", "yes", "on"):
+PUBLIC_STATUS = os.environ.get("PW_PUBLIC_STATUS", "").strip().lower() in ("1", "true", "yes", "on")
+if PUBLIC_STATUS:
     OPEN_PATHS |= STATUS_PATHS
+PAGES = {"/", "/settings"}
+# What a viewer may do besides read: start checks, sign out, change their own password.
+VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password)$")
+ADMIN_ONLY_READS = ("/api/users", "/api/keys", "/api/config", "/api/secrets")
 
 
 @asynccontextmanager
@@ -36,21 +47,301 @@ app = FastAPI(title="PatchWatch", lifespan=lifespan, docs_url=None, redoc_url=No
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 
 
+def _client(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 @app.middleware("http")
-async def basic_auth(request: Request, call_next):
-    if request.url.path not in OPEN_PATHS and request.method != "OPTIONS":
-        status = auth.check(request.headers.get("authorization", ""), request.client.host if request.client else "")
-        if status == 429:
-            return Response("Too many wrong passwords. Wait a minute and try again.", status_code=429,
-                            headers={"Retry-After": "60"})
-        if status != 200:
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="PatchWatch", charset="UTF-8"'})
+async def gate(request: Request, call_next):
+    """Every request passes here: who is it, and may they do this?"""
+    path, method = request.url.path, request.method
+    request.state.who = None
+    if path in OPEN_PATHS or method == "OPTIONS":
+        return await call_next(request)
+    status, who = auth.identify(request.headers.get("authorization", ""), request.headers.get("x-api-key", ""),
+                                request.cookies.get(authmod.COOKIE, ""), _client(request))
+    if status == 429:
+        return Response("Too many wrong attempts. Wait a minute and try again.", status_code=429,
+                        headers={"Retry-After": "60"})
+    if status != 200:
+        if method == "GET" and path in PAGES:
+            return RedirectResponse("login", status_code=303)
+        return JSONResponse({"detail": "Sign in, or send an API key as 'Authorization: Bearer <key>'."}, status_code=401)
+    if who.via == "session" and method not in ("GET", "HEAD") and request.headers.get("x-patchwatch") != "1":
+        # a browser session only acts on requests made by PatchWatch's own pages, which add this header;
+        # another site cannot, so it cannot use a signed-in browser to change things
+        return JSONResponse({"detail": "Missing X-PatchWatch header."}, status_code=403)
+    if not who.admin:
+        reading = method in ("GET", "HEAD") and not path.startswith(ADMIN_ONLY_READS)
+        if not reading and not VIEWER_MAY.match(path):
+            return JSONResponse({"detail": "This needs an admin account or an admin API key."}, status_code=403)
+    request.state.who = who
     return await call_next(request)
+
+
+def _page(name: str):
+    return FileResponse(os.path.join(HERE, "static", name), headers={"Cache-Control": "no-cache"})
+
+
+def _bad(e: Exception, status: int = 400):
+    return HTTPException(status, str(e))
 
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(HERE, "static", "index.html"), headers={"Cache-Control": "no-cache"})
+    return _page("index.html")
+
+
+@app.get("/login")
+def login_page():
+    return _page("login.html")
+
+
+@app.get("/settings")
+def settings_page():
+    return _page("settings.html")
+
+
+# ------------------------------------------------------------------ signing in
+class Login(BaseModel):
+    user: str
+    password: str
+
+
+def _set_session(request: Request, response: Response, name: str):
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+    response.set_cookie(authmod.COOKIE, auth.session_for(name), max_age=authmod.SESSION_DAYS * 86400,
+                        httponly=True, samesite="strict", secure=secure, path="/")
+
+
+@app.post("/api/login")
+def login(body: Login, request: Request):
+    if auth.off:
+        return {"ok": True}
+    status, who = auth.login(body.user.strip(), body.password, _client(request))
+    if status == 429:
+        raise HTTPException(429, "Too many wrong attempts. Wait a minute and try again.")
+    if not who:
+        raise HTTPException(401, "Wrong user name or password.")
+    response = JSONResponse({"ok": True, "name": who.name, "role": who.role})
+    _set_session(request, response, who.name)
+    return response
+
+
+@app.post("/api/logout")
+def logout():
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(authmod.COOKIE, path="/")
+    return response
+
+
+@app.get("/api/me")
+def me(request: Request):
+    who = request.state.who
+    stored = any(u["name"].casefold() == who.name.casefold() and not u["fixed"] for u in auth.users())
+    return {"name": who.name, "role": who.role, "via": who.via, "login": not auth.off,
+            "can_change_password": who.via in ("session", "basic") and stored, "public_status": PUBLIC_STATUS}
+
+
+class NewPassword(BaseModel):
+    current: str
+    new: str
+
+
+@app.post("/api/me/password")
+def change_my_password(body: NewPassword, request: Request):
+    who = request.state.who
+    if who.via not in ("session", "basic"):
+        raise HTTPException(400, "Only a signed-in user can change a password.")
+    if not auth.verify(who.name, body.current):
+        auth.failed(_client(request))
+        raise HTTPException(403, "The current password is wrong.")
+    try:
+        auth.set_password(who.name, body.new)
+    except ValueError as e:
+        raise _bad(e)
+    response = JSONResponse({"ok": True})
+    _set_session(request, response, who.name)     # the old session ended with the old password
+    return response
+
+
+# ------------------------------------------------------------------ users and API keys (admin)
+class NewUser(BaseModel):
+    name: str
+    role: str = "viewer"
+    password: Optional[str] = None      # left out: one is generated and returned once
+
+
+class UserChange(BaseModel):
+    role: Optional[str] = None
+    password: Optional[str] = None
+    generate: bool = False              # true: replace the password with a generated one
+
+
+@app.get("/api/users")
+def list_users():
+    return auth.users()
+
+
+@app.post("/api/users")
+def add_user(body: NewUser):
+    try:
+        password = auth.add_user(body.name.strip(), body.role, body.password or None)
+    except ValueError as e:
+        raise _bad(e)
+    return {"name": body.name.strip(), "role": body.role, "password": None if body.password else password}
+
+
+@app.patch("/api/users/{name}")
+def change_user(name: str, body: UserChange):
+    out = {"ok": True}
+    try:
+        if body.role:
+            auth.set_role(name, body.role)
+        if body.password or body.generate:
+            password = auth.set_password(name, body.password or None)
+            if not body.password:
+                out["password"] = password
+    except ValueError as e:
+        raise _bad(e)
+    return out
+
+
+@app.delete("/api/users/{name}")
+def delete_user(name: str):
+    try:
+        auth.delete_user(name)
+    except ValueError as e:
+        raise _bad(e)
+    return {"ok": True}
+
+
+class NewKey(BaseModel):
+    name: str
+    role: str = "viewer"
+
+
+@app.get("/api/keys")
+def list_keys():
+    return auth.keys()
+
+
+@app.post("/api/keys")
+def add_key(body: NewKey):
+    try:
+        return auth.add_key(body.name, body.role)      # includes the token, this once
+    except ValueError as e:
+        raise _bad(e)
+
+
+@app.delete("/api/keys/{key_id}")
+def delete_key(key_id: str):
+    try:
+        auth.delete_key(key_id)
+    except ValueError as e:
+        raise _bad(e, 404)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ configuration files and secrets (admin)
+class FileText(BaseModel):
+    name: str
+    text: str
+
+
+def _problem(name: str, text) -> str:
+    """Load the whole configuration with this one file replaced; '' when it is valid."""
+    folder, candidate = files.candidate(name, text)
+    try:
+        return engine.problem_with(candidate)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@app.get("/api/config")
+def config_files():
+    return {"files": files.names(), "main": files.main, "writable": files.writable(), "error": engine.config_error}
+
+
+@app.get("/api/config/file")
+def config_file(name: str):
+    try:
+        return {"name": name, "text": files.read(name)}
+    except ValueError as e:
+        raise _bad(e)
+
+
+@app.post("/api/config/validate")
+def config_validate(body: FileText):
+    try:
+        problem = _problem(body.name, body.text)
+    except ValueError as e:
+        raise _bad(e)
+    return {"ok": not problem, "error": problem}
+
+
+@app.put("/api/config/file")
+def config_save(body: FileText):
+    try:
+        problem = _problem(body.name, body.text)
+        if problem:
+            raise HTTPException(422, problem)
+        files.write(body.name, body.text)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True, "error": engine.config_error}
+
+
+@app.delete("/api/config/file")
+def config_delete(name: str):
+    try:
+        problem = _problem(name, None)
+        if problem:
+            raise HTTPException(422, "Something still uses this file: " + problem)
+        files.write(name, None)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True}
+
+
+class SecretValue(BaseModel):
+    value: str
+
+
+@app.get("/api/secrets")
+def list_secrets():
+    """Names only - a value is never sent back. Lists every ${NAME} the configuration refers to."""
+    stored = configfiles.load_secrets(engine.data_dir)
+    used = []
+    for name in files.names():
+        used += [n for n in env_names(files.read(name)) if n not in used]
+    out = []
+    for name in used + [n for n in stored if n not in used]:
+        source = "environment" if os.environ.get(name) else "stored" if name in stored else "missing"
+        out.append({"name": name, "source": source, "stored": name in stored, "used": name in used})
+    return out
+
+
+@app.put("/api/secrets/{name}")
+def set_secret(name: str, body: SecretValue):
+    try:
+        configfiles.save_secret(engine.data_dir, name, body.value)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True}
+
+
+@app.delete("/api/secrets/{name}")
+def delete_secret(name: str):
+    try:
+        configfiles.save_secret(engine.data_dir, name, None)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True}
 
 
 @app.get("/healthz")

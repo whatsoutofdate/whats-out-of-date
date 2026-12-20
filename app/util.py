@@ -67,15 +67,30 @@ def jpath(data, path):
     return data
 
 
-def env_subst(obj):
-    """Replace ${VAR} / ${VAR:-default} in every string of a parsed YAML tree."""
-    if isinstance(obj, str):
-        return _ENV.sub(lambda m: os.environ.get(m.group(1), m.group(2) or ""), obj)
-    if isinstance(obj, list):
-        return [env_subst(x) for x in obj]
-    if isinstance(obj, dict):
-        return {k: env_subst(v) for k, v in obj.items()}
-    return obj
+def env_subst(obj, stored: dict = None):
+    """Replace ${VAR} / ${VAR:-default} in every string of a parsed YAML tree. A value comes from the
+    environment, or when that is unset or empty from `stored` (secrets saved on the settings page)."""
+    stored = stored or {}
+
+    def value(m):
+        name, default = m.group(1), m.group(2) or ""
+        return os.environ.get(name) or stored.get(name) or os.environ.get(name, default)
+
+    def walk(node):
+        if isinstance(node, str):
+            return _ENV.sub(value, node)
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if isinstance(node, dict):
+            return {k: walk(v) for k, v in node.items()}
+        return node
+    return walk(obj)
+
+
+def env_names(text: str) -> list:
+    """The ${NAME}s a config file refers to, in order of first appearance. Comments do not count."""
+    live = "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines())
+    return list(dict.fromkeys(m.group(1) for m in _ENV.finditer(live)))
 
 
 def fill(obj, values: dict):

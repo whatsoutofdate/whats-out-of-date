@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import notify, sources, transport, validate, vuln
+from . import configfiles, notify, sources, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -19,7 +19,8 @@ DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 def short(exc: Exception) -> str:
-    return f"{type(exc).__name__}: {exc}"[:300]
+    """An error as one line for the dashboard. Our own messages (ValueError) need no type in front."""
+    return (str(exc) if type(exc) is ValueError else f"{type(exc).__name__}: {exc}")[:300]
 
 
 class Engine:
@@ -33,33 +34,46 @@ class Engine:
         self.load_config()
 
     # ------------------------------------------------------------ config
+    def parse(self, config_path: str):
+        """Read a config file and its presets folder into (settings, ssh settings, items).
+        Raises ValueError, naming the item and field, when something in it is wrong."""
+        with open(config_path, encoding="utf-8") as f:
+            raw = env_subst(yaml.safe_load(f) or {}, configfiles.load_secrets(self.data_dir))
+        validate.report(validate.check_raw(raw))
+        presets = load_presets(os.path.join(os.path.dirname(os.path.abspath(config_path)), "presets"))
+        items, parents = [], []
+        for it in raw.get("items") or []:
+            preset = it.get("preset")
+            if preset and preset not in presets:
+                raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}{validate.suggest(preset, presets)}")
+            merged = {**copy.deepcopy(presets.get(preset, {})), **it}
+            values = {k: v for k, v in it.items() if isinstance(v, (str, int, float)) and k != "version"}
+            if "url" in values:
+                values["url"] = str(values["url"]).rstrip("/")
+            values.setdefault("docker", "docker")
+            merged = fill(merged, values)
+            cve = merged.get("cve") or []
+            merged["cve"] = [{"nvd": cve}] if isinstance(cve, str) else [cve] if isinstance(cve, dict) else cve
+            merged["id"] = it.get("id") or slug(str(it["name"]))
+            items.append(merged)
+            parents.append(merged)
+            items.extend(self._children(merged, raw.get("ssh") or {}))
+        validate.report(validate.check_items(parents) + validate.check_settings(raw.get("settings") or {}))
+        for pos, merged in enumerate(items):
+            merged["position"] = pos
+        return raw.get("settings") or {}, raw.get("ssh") or {}, items
+
+    def problem_with(self, config_path: str) -> str:
+        """What is wrong with a config file that is not the live one ('' when it would load)."""
+        try:
+            self.parse(config_path)
+            return ""
+        except Exception as e:
+            return short(e)
+
     def load_config(self):
         try:
-            with open(self.config_path) as f:
-                raw = env_subst(yaml.safe_load(f) or {})
-            validate.report(validate.check_raw(raw))
-            presets = load_presets(os.path.join(os.path.dirname(os.path.abspath(self.config_path)), "presets"))
-            items, parents = [], []
-            for pos, it in enumerate(raw.get("items") or []):
-                preset = it.get("preset")
-                if preset and preset not in presets:
-                    raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}{validate.suggest(preset, presets)}")
-                merged = {**copy.deepcopy(presets.get(preset, {})), **it}
-                values = {k: v for k, v in it.items() if isinstance(v, (str, int, float)) and k != "version"}
-                if "url" in values:
-                    values["url"] = str(values["url"]).rstrip("/")
-                values.setdefault("docker", "docker")
-                merged = fill(merged, values)
-                cve = merged.get("cve") or []
-                merged["cve"] = [{"nvd": cve}] if isinstance(cve, str) else [cve] if isinstance(cve, dict) else cve
-                merged["id"] = it.get("id") or slug(str(it["name"]))
-                items.append(merged)
-                parents.append(merged)
-                items.extend(self._children(merged, raw.get("ssh") or {}))
-            validate.report(validate.check_items(parents) + validate.check_settings(raw.get("settings") or {}))
-            for pos, merged in enumerate(items):
-                merged["position"] = pos
-            self.settings, self.ssh_cfg, self.items = raw.get("settings") or {}, raw.get("ssh") or {}, items
+            self.settings, self.ssh_cfg, self.items = self.parse(self.config_path)
             self.config_error = ""
         except Exception as e:  # keep serving the last good config
             self.config_error = short(e)

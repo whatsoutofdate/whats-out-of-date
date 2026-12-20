@@ -22,6 +22,9 @@ h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:10px}
 .spacer{flex:1}
 button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 14px;border-radius:8px;cursor:pointer}
 button:hover{border-color:var(--muted)}
+.hbtn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 14px;border-radius:8px;text-decoration:none}
+.hbtn:hover{border-color:var(--muted)}
+body.viewer .adminonly{display:none}
 button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 button:disabled{opacity:.55;cursor:default}
 main{padding:10px 28px 60px;max-width:1280px}
@@ -81,6 +84,8 @@ aside a,td a{color:var(--info);text-decoration:none}
   <div class="spacer"></div>
   <div id="progLabel"><span id="progText"></span><span class="track"><i></i></span></div>
   <button id="checkBtn" class="primary">Check now</button>
+  <a class="hbtn" href="settings">Settings</a>
+  <button id="logoutBtn" hidden>Sign out</button>
 </header>
 <main>
   <div id="banner"></div>
@@ -110,6 +115,11 @@ let fastUntil = 0, wasRunning = false, doneTimer = null;
 
 // Progress for a full check or a single item (with its components): a bar across the top of the page,
 // a counter beside the Check now button, and the same counter on the panel's Re-check button.
+async function api(url, opt = {}) {   // our own requests carry this header; a signed-out session goes to the login page
+  const r = await fetch(url, {...opt, headers: {"X-PatchWatch": "1", ...(opt.headers || {})}});
+  if (r.status === 401) { location.href = "login"; throw new Error("signed out"); }
+  return r;
+}
 function showProgress() {
   const p = state.summary.progress || {}, bar = $("#prog"), label = $("#progLabel");
   const btn = $("#recheck");
@@ -218,7 +228,7 @@ function render() {
 }
 
 async function load() {
-  try { state = await (await fetch("api/items")).json(); render(); } catch (e) {}
+  try { state = await (await api("api/items")).json(); render(); } catch (e) {}
   const running = !!state.summary.progress?.running;
   if (running) fastUntil = 0;                       // it has started: follow it until it ends
   pollFast = running || Date.now() < fastUntil;
@@ -229,7 +239,7 @@ async function load() {
 
 async function openPanel(id, quiet) {
   openId = id;
-  const d = await (await fetch("api/items/" + encodeURIComponent(id))).json();
+  const d = await (await api("api/items/" + encodeURIComponent(id))).json();
   const lag = d.installed_release_date && d.latest_date && d.status === "outdated"
     ? `${Math.max(0, Math.round((new Date(d.latest_date) - new Date(d.installed_release_date)) / 864e5))} days of releases behind` : "";
   let h = `<div class="row"><h2>${esc(d.name)}</h2><div class="spacer"></div><button id="closeP">Close</button></div>
@@ -244,7 +254,7 @@ async function openPanel(id, quiet) {
       ${d.latest_error ? `<div>Upstream</div><div class="err">${esc(d.latest_error)}</div>` : ""}
     </div>
     <div class="row" style="margin-top:14px"><button id="recheck">Re-check this item</button>
-    ${d.manual_entry ? `<input type="text" id="manualV" placeholder="installed version" value="${esc(d.manual)}" size="16"><button id="saveV">Save version</button>` : ""}</div>
+    ${d.manual_entry ? `<input type="text" class="adminonly" id="manualV" placeholder="installed version" value="${esc(d.manual)}" size="16"><button class="adminonly" id="saveV">Save version</button>` : ""}</div>
     <h3>Known vulnerabilities in ${esc(d.current) || "this version"}</h3>`;
   if (d.mode === "digest") h += `<div class="sub">This container runs an untagged image (e.g. :latest), so only its image digest is known. Pin a version tag to get CVE matching.</div>`;
   else if (!d.cve_source) h += `<div class="sub">No CVE source configured for this item.</div>`;
@@ -291,10 +301,10 @@ async function openPanel(id, quiet) {
   $("#closeP").onclick = () => { p.classList.remove("open"); openId = null; };
   p.querySelectorAll(".comp").forEach(el => el.onclick = () => openPanel(el.dataset.id));
   if ($("#toParent")) $("#toParent").onclick = e => { e.preventDefault(); openPanel(d.parent); };
-  $("#recheck").onclick = async () => { await fetch(`api/items/${encodeURIComponent(id)}/check`, {method: "POST"}); startFast(); };
+  $("#recheck").onclick = async () => { await api(`api/items/${encodeURIComponent(id)}/check`, {method: "POST"}); startFast(); };
   showProgress();
   if ($("#saveV")) $("#saveV").onclick = async () => {
-    await fetch(`api/items/${encodeURIComponent(id)}/manual`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({version: $("#manualV").value})});
+    await api(`api/items/${encodeURIComponent(id)}/manual`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({version: $("#manualV").value})});
     startFast();
   };
 }
@@ -305,7 +315,11 @@ $("#search").oninput = render;
 // A check starts in the background a moment after the request returns, so poll quickly for a few
 // seconds even if the first answer still says "idle".
 function startFast() { fastUntil = Date.now() + 8000; pollFast = true; load(); }
-$("#checkBtn").onclick = async () => { await fetch("api/check", {method: "POST"}); startFast(); };
+$("#checkBtn").onclick = async () => { await api("api/check", {method: "POST"}); startFast(); };
+api("api/me").then(r => r.json()).then(me => {
+  document.body.classList.toggle("viewer", me.role !== "admin");
+  if (me.login) { $("#logoutBtn").hidden = false; $("#logoutBtn").onclick = async () => { await api("api/logout", {method: "POST"}); location.href = "login"; }; }
+}).catch(() => {});
 document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#panel").classList.remove("open"); openId = null; } });
 load();
 // Refresh every second while a check runs, every 30 seconds otherwise.

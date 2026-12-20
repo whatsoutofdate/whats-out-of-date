@@ -15,7 +15,7 @@ Python/FastAPI, SQLite, one container. No agents on the monitored hosts.
 
 ```bash
 git clone <this repository> /opt/patchwatch && cd /opt/patchwatch
-cp .env.example .env && nano .env                   # time zone, tokens, SMTP (all optional)
+cp .env.example .env && nano .env                   # time zone; tokens can go here or on the settings page
 mkdir -p config/ssh data
 ssh-keygen -t ed25519 -N "" -C patchwatch -f config/ssh/id_ed25519
 cp config/config.example.yaml config/config.yaml
@@ -31,36 +31,68 @@ for actively exploited CVEs, so it does not page you for every old finding.
 
 ## Login
 
-The dashboard and API always ask for a login, and there is no default password. On its first start PatchWatch
-generates one and prints it once to the log:
+PatchWatch always asks you to sign in, and there is no default password. On its first start it creates the
+user `admin` with a generated password and prints it once to the log:
 
 ```bash
 docker logs patchwatch 2>&1 | grep -B2 -A3 "password:"
 ```
 
-The user is `admin`. The user name is not case sensitive (`Admin` works too); the password is. Only a salted
-hash of it is stored, in `data/auth.json`.
+User names are not case sensitive (`Admin` works too); passwords are. Only salted hashes are stored, in
+`data/auth.json`. Change your password under **Settings > Account**.
 
-**Lost it, or want your own?** Replace it from the Docker host. It takes effect at once, with no restart:
+**Lost it?** Replace it from the Docker host. It takes effect at once, with no restart:
 
 ```bash
-docker exec patchwatch python -m app.password            # generate a new one and print it
-docker exec -it patchwatch python -m app.password --set  # type your own
+docker exec patchwatch python -m app.password                  # new generated password for admin
+docker exec -it patchwatch python -m app.password --set        # type your own
+docker exec patchwatch python -m app.password --user sam       # for another account
 ```
 
-Deleting `data/auth.json` and restarting the container also generates a new one.
+If the account does not exist it is created as an admin, so this always gets you back in.
+
+**Users** (Settings > Users) are admins or viewers. An admin can change everything. A viewer can see the
+dashboard and start checks, and nothing else.
+
+**API keys** (Settings > API keys) are for scripts, agents and integrations. A key has a name and a role, is
+shown once when it is created, and can be revoked. Send it with each request:
+
+```bash
+curl -H "Authorization: Bearer pw_..." http://patchwatch.lan:8099/api/summary
+```
+
+A viewer key can read everything and start checks; an admin key can also change settings. Scripts can use
+`curl -u user:password` instead.
 
 Settings in `.env`:
 
 | Setting | Effect |
 |---|---|
-| `PW_AUTH=` (empty, the default) | Generated password, as above |
-| `PW_AUTH=user:password` | Fixed credentials from the environment instead of a generated password |
-| `PW_AUTH=off` | No login at all. Only for use behind a reverse proxy that has its own |
-| `PW_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without the login, for a Homer card or a Home Assistant sensor. They list the name of every tracked item and whether it is out of date |
+| `PW_AUTH=` (empty, the default) | Accounts as described above |
+| `PW_AUTH=user:password` | Adds one admin account with fixed credentials, and no password is generated |
+| `PW_AUTH=off` | No login at all: everyone is an admin. Only for use behind a reverse proxy that has its own |
+| `PW_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without signing in, for things that cannot send an API key. They list the name of every tracked item and whether it is out of date |
 
-`/healthz` and `/badge.svg` (a count such as "3 updates") never need the login. Ten wrong passwords from one
-address within ten minutes lock that address out for a minute.
+`/healthz` and `/badge.svg` (a count such as "3 updates") never need a login. Ten wrong passwords or keys from
+one address within ten minutes lock that address out for a minute.
+
+## Settings page
+
+**Settings** on the dashboard (admins only, apart from Account) has:
+
+- **Configuration** - an editor for `config.yaml` and your own preset files. **Check** tells you what is wrong
+  without saving. **Save** only writes a file that loads cleanly, keeps the version it replaces in
+  `data/config-backups`, and applies it at once. Comments and layout are kept exactly as you type them.
+- **Secrets** - values for the `${NAME}` placeholders in the configuration (tokens, SMTP password, webhook
+  addresses), so you do not need a `.env` file for them. A saved value is kept in `data/secrets.json`, readable
+  only by the container, and is never shown again. A value set in the environment takes priority.
+- **Users**, **API keys** and **Account** - see Login.
+
+The settings page writes to the `config` folder. To make that impossible, mount it read-only
+(`./config:/config:ro` in `docker-compose.yml`) and edit the files by hand, as before.
+
+Whoever can edit the configuration decides which commands PatchWatch runs over SSH and where it sends its
+tokens, so give the admin role, and admin API keys, only to people and tools you would give that to.
 
 ## Read-only SSH user
 
@@ -203,8 +235,8 @@ Finding the right CPE for something new: `GET /api/cpe-search?q=frigate` lists v
 
 ## Integrations
 
-**Homer** - PatchWatch answers like What's Up Docker, so Homer's built-in card works (it needs
-`PW_PUBLIC_STATUS=true`, see Login):
+**Homer** - PatchWatch answers like What's Up Docker, so Homer's built-in card works. The card cannot sign in,
+so it needs `PW_PUBLIC_STATUS=true` (see Login):
 
 ```yaml
 - name: "PatchWatch"
@@ -220,24 +252,35 @@ blocks in the example config are already wired to them. Each takes its own `even
 Rocket.Chat). `webhook` and `ntfy` can each be a list to send to several places. Notifications about CVEs known
 to be exploited go out at the highest priority.
 
-**Home Assistant** - pushes use the `notify.*` service named in the config. For a sensor as well (it needs
-`PW_PUBLIC_STATUS=true`, or `authentication: basic` with `username` and `password` on the sensor):
+**Home Assistant** - pushes use the `notify.*` service named in the config. For a sensor as well, create a
+viewer API key under Settings > API keys:
 
 ```yaml
 rest:
   - resource: http://patchwatch.lan:8099/api/summary
+    headers:
+      Authorization: "Bearer pw_..."
     scan_interval: 900
     sensor:
       - {name: "PatchWatch updates", value_template: "{{ value_json.outdated }}"}
       - {name: "PatchWatch exploited CVEs", value_template: "{{ value_json.kev }}"}
 ```
 
-**Test the channels:** `curl -u admin -X POST http://patchwatch.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
+**Test the channels** (admin): `curl -u admin -X POST http://patchwatch.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
 
 ## API
 
-`GET /api/items` · `GET /api/items/{id}` · `POST /api/check` · `POST /api/items/{id}/check` ·
-`POST /api/items/{id}/manual {"version": "..."}` · `GET /api/events` · `GET /api/summary` · `GET /badge.svg`
+Everything the dashboard does goes through the API, so a script or an agent with an API key can do the same.
+
+Read (viewer): `GET /api/items` · `GET /api/items/{id}` · `GET /api/events` · `GET /api/summary` ·
+`GET /api/cpe-search?q=` · `GET /api/me` · `GET /badge.svg`
+
+Start checks (viewer): `POST /api/check` · `POST /api/items/{id}/check`
+
+Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST /api/test/{channel}` ·
+`GET /api/config` · `GET /api/config/file?name=` · `POST /api/config/validate {"name", "text"}` ·
+`PUT /api/config/file {"name", "text"}` · `GET /api/secrets` · `PUT /api/secrets/{NAME} {"value"}` ·
+`GET|POST /api/users` · `PATCH|DELETE /api/users/{name}` · `GET|POST /api/keys` · `DELETE /api/keys/{id}`
 
 ## Reading the CVE column honestly
 
@@ -263,7 +306,7 @@ python -m pytest
 ```
 
 The tests cover config loading and validation, presets, where component commands run, Docker image detection,
-the notification channels and the login. None of them need a network or a real host.
+the notification channels, the login, roles, API keys and the settings page. None of them need a network or a real host.
 
 ## Licence
 

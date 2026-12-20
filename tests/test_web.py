@@ -1,0 +1,312 @@
+"""The web app end to end: signing in, roles, API keys, the config editor and secrets."""
+import base64
+import importlib
+import logging
+import os
+import re
+
+import pytest
+
+from app import auth
+
+H = {"X-PatchWatch": "1"}     # what PatchWatch's own pages send with every request
+STATUS = ["/api/summary", "/api/containers", "/api/v1/checks/"]
+CONFIG = "settings:\n  check_interval_hours: 6\nitems:\n  - {name: Thing, preset: manual}\n"
+
+
+def basic(user, pw):
+    return {"Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
+
+
+@pytest.fixture
+def web(tmp_path, monkeypatch, caplog):
+    """Start the real app on a temp folder. Returns start(**env) -> (main module, new client factory, admin password)."""
+    from fastapi.testclient import TestClient
+
+    def start(**env):
+        cfg = tmp_path / "config"
+        cfg.mkdir(exist_ok=True)
+        if not (cfg / "config.yaml").exists():
+            (cfg / "config.yaml").write_text(CONFIG)
+        monkeypatch.setenv("PW_CONFIG", str(cfg / "config.yaml"))
+        monkeypatch.setenv("PW_DATA", str(tmp_path / "data"))
+        monkeypatch.setenv("PW_SCHEDULER", "0")
+        for key in ("PW_AUTH", "PW_PUBLIC_STATUS", "MY_TOKEN"):
+            monkeypatch.delenv(key, raising=False)
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="patchwatch.auth"):
+            import app.main as main
+            main = importlib.reload(main)
+        found = re.search(r"password: (\S+)", caplog.text)
+        return main, (lambda: TestClient(main.app, follow_redirects=False)), found.group(1) if found else None
+    return start
+
+
+def signed_in(new_client, user, pw):
+    client = new_client()
+    r = client.post("/api/login", json={"user": user, "password": pw})
+    assert r.status_code == 200, r.text
+    return client
+
+
+# ---------------------------------------------------------------- signing in
+
+def test_nothing_but_the_login_page_is_reachable_signed_out(web):
+    _, new, _ = web()
+    c = new()
+    for url in ("/healthz", "/badge.svg", "/login"):
+        assert c.get(url).status_code == 200, url
+    for url in ("/", "/settings"):
+        r = c.get(url)
+        assert r.status_code == 303 and r.headers["location"] == "login", url
+    for url in ["/api/items", "/api/events", "/api/me", "/api/users", "/api/keys", "/api/config", "/api/secrets", "/openapi.json"] + STATUS:
+        r = c.get(url)
+        assert r.status_code == 401 and "www-authenticate" not in r.headers, url
+    assert c.post("/api/check", headers=H).status_code == 401
+    assert c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": "items: []"}).status_code == 401
+
+
+def test_login_page_sets_a_session_cookie_and_logout_clears_it(web):
+    _, new, pw = web()
+    c = new()
+    assert c.post("/api/login", json={"user": "admin", "password": "wrong-password"}).status_code == 401
+    r = c.post("/api/login", json={"user": "ADMIN", "password": pw})
+    cookie = r.headers["set-cookie"].lower()
+    assert r.status_code == 200 and "httponly" in cookie and "samesite=strict" in cookie and pw not in cookie
+    assert c.get("/").status_code == 200 and c.get("/settings").status_code == 200
+    assert c.get("/api/me").json() == {"name": "admin", "role": "admin", "via": "session", "login": True,
+                                       "can_change_password": True, "public_status": False}
+    assert c.post("/api/logout", headers=H).status_code == 200
+    assert c.get("/api/items").status_code == 401
+
+
+def test_the_cookie_is_marked_secure_behind_an_https_proxy(web):
+    _, new, pw = web()
+    r = new().post("/api/login", json={"user": "admin", "password": pw}, headers={"X-Forwarded-Proto": "https"})
+    assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_a_browser_session_only_acts_on_requests_from_patchwatch_pages(web):
+    """Another site can make a signed-in browser send a request, but not add this header."""
+    _, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    assert c.post("/api/check").status_code == 403
+    assert c.post("/api/users", json={"name": "evil", "role": "admin"}).status_code == 403
+    assert c.post("/api/check", headers=H).status_code == 200
+    # scripts using a password or a key are not a browser session and need no header
+    assert new().post("/api/check", headers=basic("admin", pw)).status_code == 200
+
+
+def test_lockout_applies_to_the_login_page(web):
+    _, new, pw = web()
+    c = new()
+    for _ in range(auth.MAX_FAILURES):
+        assert c.post("/api/login", json={"user": "admin", "password": "nope-nope-nope"}).status_code == 401
+    assert c.post("/api/login", json={"user": "admin", "password": pw}).status_code == 429
+    assert c.get("/healthz").status_code == 200
+
+
+def test_changing_your_own_password(web):
+    _, new, pw = web()
+    c, other = signed_in(new, "admin", pw), signed_in(new, "admin", pw)
+    assert c.post("/api/me/password", headers=H, json={"current": "wrong", "new": "A-brand-new-one-1"}).status_code == 403
+    assert c.post("/api/me/password", headers=H, json={"current": pw, "new": "short"}).status_code == 400
+    assert c.post("/api/me/password", headers=H, json={"current": pw, "new": "A-brand-new-one-1"}).status_code == 200
+    assert c.get("/api/items").status_code == 200           # this browser stays signed in
+    assert other.get("/api/items").status_code == 401       # the others are signed out
+    assert new().post("/api/login", json={"user": "admin", "password": pw}).status_code == 401
+    assert new().post("/api/login", json={"user": "admin", "password": "A-brand-new-one-1"}).status_code == 200
+
+
+# ---------------------------------------------------------------- roles
+
+def test_a_viewer_can_look_and_start_checks_and_nothing_else(web):
+    main, new, pw = web()
+    admin = signed_in(new, "admin", pw)
+    r = admin.post("/api/users", headers=H, json={"name": "Sam", "role": "viewer"})
+    viewer_pw = r.json()["password"]
+    assert r.status_code == 200 and viewer_pw
+    v = signed_in(new, "sam", viewer_pw)
+    assert v.get("/api/me").json()["role"] == "viewer"
+    for url in ["/", "/settings", "/api/items", "/api/events"] + STATUS:
+        assert v.get(url).status_code == 200, url
+    assert v.post("/api/check", headers=H).status_code == 200
+    for url in ("/api/users", "/api/keys", "/api/config", "/api/secrets", "/api/config/file?name=config.yaml"):
+        assert v.get(url).status_code == 403, url
+    denied = [("post", "/api/users", {"name": "x", "role": "admin"}), ("patch", "/api/users/sam", {"role": "admin"}),
+              ("delete", "/api/users/admin", None), ("post", "/api/keys", {"name": "k", "role": "admin"}),
+              ("put", "/api/config/file", {"name": "config.yaml", "text": "items: []"}),
+              ("put", "/api/secrets/MY_TOKEN", {"value": "x"}), ("post", "/api/items/thing/manual", {"version": "1"}),
+              ("post", "/api/test/ntfy", None)]
+    for method, url, body in denied:
+        r = v.request(method.upper(), url, headers=H, json=body)
+        assert r.status_code == 403, (method, url, r.status_code)
+    assert v.post("/api/me/password", headers=H, json={"current": viewer_pw, "new": "Viewer-new-pass-1"}).status_code == 200
+    assert [u["role"] for u in main.auth.users()] == ["admin", "viewer"]
+
+
+def test_managing_users(web):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    assert c.post("/api/users", headers=H, json={"name": "kim", "role": "admin", "password": "Chosen-password-1"}).json()["password"] is None
+    assert c.post("/api/users", headers=H, json={"name": "KIM", "role": "viewer"}).status_code == 400
+    assert c.get("/api/users").json() == [{"name": "admin", "role": "admin", "fixed": False}, {"name": "kim", "role": "admin", "fixed": False}]
+    assert c.patch("/api/users/Kim", headers=H, json={"role": "viewer"}).status_code == 200
+    assert c.patch("/api/users/admin", headers=H, json={"role": "viewer"}).status_code == 400      # the only admin
+    assert c.delete("/api/users/admin", headers=H).status_code == 400
+    new_pw = c.patch("/api/users/kim", headers=H, json={"generate": True}).json()["password"]
+    assert new().post("/api/login", json={"user": "kim", "password": new_pw}).status_code == 200
+    assert c.delete("/api/users/kim", headers=H).status_code == 200
+    assert c.delete("/api/users/kim", headers=H).status_code == 400
+    assert "hash" not in c.get("/api/users").text
+
+
+def test_api_keys(web):
+    _, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    viewer = c.post("/api/keys", headers=H, json={"name": "HA sensor"}).json()
+    admin = c.post("/api/keys", headers=H, json={"name": "agent", "role": "admin"}).json()
+    assert viewer["role"] == "viewer" and viewer["token"].startswith("pw_")
+    listing = c.get("/api/keys")
+    assert viewer["token"] not in listing.text and [k["name"] for k in listing.json()] == ["HA sensor", "agent"]
+    k = new()
+    bearer = {"Authorization": "Bearer " + viewer["token"]}
+    assert k.get("/api/summary", headers=bearer).status_code == 200
+    assert k.get("/api/items", headers={"X-API-Key": viewer["token"]}).status_code == 200
+    assert k.post("/api/check", headers=bearer).status_code == 200         # no page header needed
+    assert k.get("/api/users", headers=bearer).status_code == 403
+    assert k.put("/api/secrets/MY_TOKEN", headers=bearer, json={"value": "x"}).status_code == 403
+    assert k.get("/api/users", headers={"Authorization": "Bearer " + admin["token"]}).status_code == 200
+    assert k.get("/api/me", headers=bearer).json()["can_change_password"] is False
+    assert c.delete("/api/keys/" + viewer["id"], headers=H).status_code == 200
+    assert k.get("/api/summary", headers=bearer).status_code == 401
+    assert c.delete("/api/keys/nope", headers=H).status_code == 404
+
+
+def test_status_endpoints_open_only_when_asked(web):
+    _, new, _ = web(PW_PUBLIC_STATUS="true")
+    c = new()
+    for url in STATUS:
+        assert c.get(url).status_code == 200, url
+    assert c.get("/api/items").status_code == 401 and c.get("/").status_code == 303
+
+
+def test_login_off_makes_everything_available(web):
+    main, new, pw = web(PW_AUTH="off")
+    c = new()
+    assert pw is None and c.get("/").status_code == 200 and c.get("/api/users").json() == []
+    assert c.get("/api/me").json()["login"] is False
+    assert c.put("/api/secrets/MY_TOKEN", json={"value": "x"}).status_code == 200
+
+
+def test_pw_auth_account_can_sign_in_on_the_page_but_not_change_its_password_there(web):
+    _, new, pw = web(PW_AUTH="boss:Fixed-password-1")
+    assert pw is None
+    c = signed_in(new, "Boss", "Fixed-password-1")
+    assert c.get("/api/me").json()["can_change_password"] is False
+    assert c.get("/api/users").json() == [{"name": "boss", "role": "admin", "fixed": True}]
+    assert c.post("/api/me/password", headers=H, json={"current": "Fixed-password-1", "new": "Another-password-1"}).status_code == 400
+
+
+# ---------------------------------------------------------------- configuration files
+
+def test_reading_checking_and_saving_the_config(web, tmp_path):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    assert c.get("/api/config").json() == {"files": ["config.yaml"], "main": "config.yaml", "writable": True, "error": ""}
+    assert c.get("/api/config/file?name=config.yaml").json()["text"] == CONFIG
+    bad = "items:\n  - {name: P, preset: plexx, url: 'http://x'}\n"
+    r = c.post("/api/config/validate", headers=H, json={"name": "config.yaml", "text": bad})
+    assert r.json()["ok"] is False and "did you mean 'plex'" in r.json()["error"]
+    r = c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": bad})
+    assert r.status_code == 422 and "did you mean 'plex'" in r.json()["detail"]
+    assert (tmp_path / "config" / "config.yaml").read_text() == CONFIG          # nothing was written
+    good = "# my comment survives\nitems:\n  - {name: Thing, preset: manual}\n  - {name: Other, preset: manual}\n"
+    assert c.post("/api/config/validate", headers=H, json={"name": "config.yaml", "text": good}).json() == {"ok": True, "error": ""}
+    assert c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": good}).status_code == 200
+    assert (tmp_path / "config" / "config.yaml").read_text() == good
+    assert [i["name"] for i in main.engine.items] == ["Thing", "Other"]         # in use without a restart
+    backups = os.listdir(tmp_path / "data" / "config-backups")
+    assert len(backups) == 1 and (tmp_path / "data" / "config-backups" / backups[0]).read_text() == CONFIG
+
+
+def test_preset_files_can_be_created_used_and_deleted(web, tmp_path):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    preset = "myapp:\n  detect: {type: http, url: '{url}/v', json: version}\n"
+    assert c.put("/api/config/file", headers=H, json={"name": "presets/mine.yaml", "text": preset}).status_code == 200
+    assert c.get("/api/config").json()["files"] == ["config.yaml", "presets/mine.yaml"]
+    uses = "items:\n  - {name: App, preset: myapp, url: 'http://x'}\n"
+    assert c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": uses}).status_code == 200
+    assert main.engine.items[0]["detect"]["url"] == "http://x/v"
+    # a broken preset file, or deleting one still in use, is refused and nothing changes
+    assert c.put("/api/config/file", headers=H, json={"name": "presets/mine.yaml", "text": "myapp: [1,\n"}).status_code == 422
+    r = c.delete("/api/config/file?name=presets/mine.yaml", headers=H)
+    assert r.status_code == 422 and "unknown preset 'myapp'" in r.json()["detail"]
+    assert (tmp_path / "config" / "presets" / "mine.yaml").read_text() == preset
+    assert c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": CONFIG}).status_code == 200
+    assert c.delete("/api/config/file?name=presets/mine.yaml", headers=H).status_code == 200
+    assert c.get("/api/config").json()["files"] == ["config.yaml"]
+
+
+@pytest.mark.parametrize("name", ["../auth.json", "/etc/passwd", "presets/../../x.yaml", "presets/x.txt", "ssh/id_ed25519",
+                                  "presets/.hidden.yaml", "other.yaml", "presets\\x.yaml", ""])
+def test_only_config_and_preset_files_can_be_read_or_written(web, name):
+    _, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    assert c.get("/api/config/file", params={"name": name}).status_code == 400
+    assert c.put("/api/config/file", headers=H, json={"name": name, "text": "a: 1"}).status_code == 400
+    assert c.delete("/api/config/file", headers=H, params={"name": name}).status_code == 400
+
+
+def test_the_main_config_cannot_be_deleted(web):
+    _, new, pw = web()
+    r = signed_in(new, "admin", pw).delete("/api/config/file?name=config.yaml", headers=H)
+    assert r.status_code in (400, 422)
+
+
+def test_a_read_only_config_folder_gets_a_helpful_message(web, monkeypatch):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+
+    def read_only(*args, **kwargs):
+        raise OSError(30, "Read-only file system")
+    monkeypatch.setattr(main.configfiles.os, "replace", read_only)
+    r = c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": CONFIG})
+    assert r.status_code == 400 and "./config:/config:ro" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- secrets
+
+def test_secrets_fill_placeholders_and_are_never_sent_back(web, tmp_path):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    text = "# ${NAME} in a comment is not a secret\nsettings:\n  github_token: ${MY_TOKEN}   # nor is ${THIS}\n  nvd_api_key: ${OTHER:-fallback}\nitems: []\n"
+    assert c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": text}).status_code == 200
+    assert c.get("/api/secrets").json() == [{"name": "MY_TOKEN", "source": "missing", "stored": False, "used": True},
+                                            {"name": "OTHER", "source": "missing", "stored": False, "used": True}]
+    assert main.engine.settings == {"github_token": "", "nvd_api_key": "fallback"}
+    assert c.put("/api/secrets/MY_TOKEN", headers=H, json={"value": "s3cr3t-value"}).status_code == 200
+    assert main.engine.settings["github_token"] == "s3cr3t-value"            # in use at once
+    listing = c.get("/api/secrets")
+    assert "s3cr3t-value" not in listing.text and listing.json()[0] == {"name": "MY_TOKEN", "source": "stored", "stored": True, "used": True}
+    assert "s3cr3t-value" not in c.get("/api/config/file?name=config.yaml").text
+    assert c.put("/api/secrets/bad-name", headers=H, json={"value": "x"}).status_code == 400
+    assert c.delete("/api/secrets/MY_TOKEN", headers=H).status_code == 200
+    assert main.engine.settings["github_token"] == ""
+
+
+def test_the_environment_wins_over_a_saved_secret(web):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": "settings:\n  github_token: ${MY_TOKEN}\nitems: []\n"})
+    c.put("/api/secrets/MY_TOKEN", headers=H, json={"value": "saved"})
+    os.environ["MY_TOKEN"] = "from-env"
+    try:
+        main.engine.load_config()
+        assert main.engine.settings["github_token"] == "from-env"
+        assert c.get("/api/secrets").json()[0]["source"] == "environment"
+    finally:
+        del os.environ["MY_TOKEN"]

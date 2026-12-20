@@ -9,5 +9,6 @@ services:
     environment:
       TZ: ${TZ:-UTC}             # set TZ in .env; digest times use it
     volumes:
-      - ./config:/config:ro     # config.yaml, presets/ (your own) and ssh/id_ed25519
+      - ./config:/config        # config.yaml, presets/ (your own) and ssh/id_ed25519.
+                                # Add :ro to stop the settings page changing files; edit them by hand then.
       - ./data:/data            # SQLite history, pinned SSH host keys, KEV cache
