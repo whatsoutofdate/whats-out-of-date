@@ -1,5 +1,6 @@
 """HTTP API + dashboard."""
 import logging
+import ipaddress
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ from .engine import Engine, short
 from .util import env_names
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("wood")
 HERE = os.path.dirname(__file__)
 engine = Engine(os.environ.get("WOOD_CONFIG", "/config/config.yaml"), os.environ.get("WOOD_DATA", "/data"))
 auth = Auth(engine.data_dir, os.environ.get("WOOD_AUTH", ""))  # see auth.py: generated password unless WOOD_AUTH says otherwise
@@ -47,8 +49,43 @@ app = FastAPI(title="What's Out of Date", lifespan=lifespan, docs_url=None, redo
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 
 
+def _networks(text: str) -> list:
+    """WOOD_TRUSTED_PROXIES: comma or space separated addresses or networks, e.g. '192.168.1.5, 172.16.0.0/12'."""
+    out = []
+    for part in text.replace(",", " ").split():
+        try:
+            out.append(ipaddress.ip_network(part, strict=False))
+        except ValueError:
+            log.error("WOOD_TRUSTED_PROXIES: %r is not an address or network, ignored", part)
+    return out
+
+
+TRUSTED_PROXIES = _networks(os.environ.get("WOOD_TRUSTED_PROXIES", ""))
+
+
+def _trusted(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr.strip())
+    except ValueError:
+        return False
+    return any(ip.version == net.version and ip in net for net in TRUSTED_PROXIES)
+
+
 def _client(request: Request) -> str:
-    return request.client.host if request.client else ""
+    """The visitor's address, used for the login lockout. X-Forwarded-For is believed only when the
+    connection comes from a proxy named in WOOD_TRUSTED_PROXIES; anyone else could simply make it up.
+    Reading from the right, the first address that is not one of those proxies is the visitor."""
+    peer = request.client.host if request.client else ""
+    if not TRUSTED_PROXIES or not _trusted(peer):
+        return peer
+    for addr in reversed(request.headers.get("x-forwarded-for", "").split(",")):
+        addr = addr.strip()
+        if addr and not _trusted(addr):
+            try:
+                return str(ipaddress.ip_address(addr))
+            except ValueError:
+                return peer
+    return peer
 
 
 @app.middleware("http")

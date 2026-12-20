@@ -72,9 +72,18 @@ Settings in `.env`:
 | `WOOD_AUTH=user:password` | Adds one admin account with fixed credentials, and no password is generated |
 | `WOOD_AUTH=off` | No login at all: everyone is an admin. Only for use behind a reverse proxy that has its own |
 | `WOOD_PUBLIC_STATUS=true` | Lets `/api/summary`, `/api/containers` and `/api/v1/checks/` answer without signing in, for things that cannot send an API key. They list the name of every tracked item and whether it is out of date |
+| `WOOD_TRUSTED_PROXIES=192.168.1.5` | The address (or addresses and networks, comma separated) of your reverse proxy. See below |
 
 `/healthz` and `/badge.svg` (a count such as "3 updates") never need a login. Ten wrong passwords or keys from
 one address within ten minutes lock that address out for a minute.
+
+**Behind a reverse proxy**, every visitor appears to come from the proxy's address, so ten wrong guesses by
+anyone would lock out everyone. Set `WOOD_TRUSTED_PROXIES` to the address the proxy connects from and the
+lockout counts each visitor's own address instead, taken from the `X-Forwarded-For` header the proxy adds
+(Nginx Proxy Manager, Traefik and Caddy all add it). Name only your proxy: the header is believed only from
+the addresses listed, because anyone else could make it up. If the proxy runs in Docker on the same host,
+its address is the Docker network gateway, usually `172.17.0.1` or another `172.x` address; the lockout
+message in the log shows which address was counted.
 
 ## Settings page
 
