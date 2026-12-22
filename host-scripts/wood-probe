@@ -18,6 +18,19 @@ need_name() {
     [ "${#name}" -le 64 ] || die "container name too long"
 }
 
+# What the origin probe runs where the component lives, with a binary name from the fixed list as $1:
+# which package owns that binary, and which distro this is. It is a constant: nothing the caller
+# sends is ever part of it. Keep it the same as ORIGIN_SCRIPT in app/transport.py.
+ORIGIN='p=$(command -v "$1" 2>/dev/null) && p=$(readlink -f "$p" 2>/dev/null) || p=
+pkg=
+[ -n "$p" ] && pkg=$(dpkg-query -S "$p" 2>/dev/null | sed -n "1s/: .*//p")
+info=
+[ -n "$pkg" ] && info=$(dpkg-query -W -f "PACKAGE=\${Package}\nSOURCE=\${source:Package}\nVERSION=\${Version}\n" "$pkg" 2>/dev/null)
+if [ -n "$info" ]; then echo PACKAGED=yes; echo "$info"; else echo PACKAGED=no; fi
+echo "BINARY=$p"
+sed -n -e "s/^ID=/OS_ID=/p" -e "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
+exit 0'
+
 probe=${1:-}; ctid=${2:-}; name=${3:-}; comp=${4:-}
 
 # Run a fixed command where the application lives: inside docker container $name in the LXC,
@@ -71,6 +84,17 @@ case "$probe" in
             os)       inside cat /etc/os-release ;;
             *)        die "unknown component" ;;
         esac ;;
+    origin)
+        # origin <ctid> <container|-> <name>: the package a component's binary came from, for the few
+        # components a distro keeps patched after upstream support ends
+        args $# 4; need_ct
+        [ "$name" = "-" ] || need_name
+        case "$comp" in
+            openssl) bin=openssl ;;
+            python)  bin=python3 ;;
+            *)       die "unknown component" ;;
+        esac
+        inside sh -c "$ORIGIN" sh "$bin" ;;
     *)
         die "unknown probe" ;;
 esac

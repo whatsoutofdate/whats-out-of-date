@@ -136,7 +136,7 @@ On Proxmox nodes What's Out of Date does not get a shell. `host-scripts/` holds 
 
 - `/usr/local/sbin/wood-probe` (root-owned): a fixed list of read-only probes (`pve-version`,
   `pve-candidate`, `pihole-version <ctid>`, `pihole-docker-version <ctid> <container>`, `frigate-version <ctid>`,
-  `docker-image <ctid> <container>`, `component <ctid> <container|-> <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
+  `docker-image <ctid> <container>`, `component <ctid> <container|-> <name>`, `origin <ctid> <container|-> <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
 - `/usr/local/bin/wood-gate`: the forced command on the SSH key. It accepts only
   `wood-probe` plus up to four plain words and refuses everything else.
 
@@ -162,7 +162,7 @@ ssh:
     192.168.0.20: {probe: true}
 ```
 
-The probes are `os`, `docker-image <container>` and `component <container|-> <name>`, with the same fixed list
+The probes are `os`, `docker-image <container>`, `component <container|-> <name>` and `origin <container|-> <name>`, with the same fixed list
 of components as on a Proxmox node. Items on that host need no other change: `preset: docker` and `components:`
 pick the probe automatically.
 
@@ -256,6 +256,25 @@ exploited, and new component releases never notify, because the fix is a newer i
 Use `{name: python, cve: false}` where a distribution patches a package without changing its version
 (Debian's Python and OpenSSL): matching CVEs by version number there produces false alarms.
 
+**Maintenance mode** - besides supported and end of life (red), an item or component can be in maintenance
+mode (purple): normal support has ended, but free security fixes still arrive until the date shown. It is
+something to keep an eye on, not a fault, so it does not count as needing attention or as a component at
+risk. It comes from two places:
+
+- endoflife.date, when a release is past its end of active support but not yet end of life (Debian 12 until
+  mid-2028, for example). Paid extended support does not count.
+- the distribution, for `openssl` and `python` only. When upstream has ended a branch (OpenSSL 3.0), the
+  `origin` probe asks which package the binary came from. A Debian package whose revision names its release
+  (`3.0.22-1~deb12u2`), or an Ubuntu package on Ubuntu, is in maintenance mode for as long as that distro
+  release gets security fixes. The release is read from the package, not from the image's os-release, and
+  anything else (a binary built by hand, Alpine, a third-party repository) stays end of life. Other
+  components are never asked: a distro does not promise security fixes for every package it ships.
+
+**Update the host scripts for this.** On hosts that use the locked-down probe, the `origin` check needs
+the current `host-scripts/wood-probe` or `wood-host-probe` installed on each probed host (`wood-gate` is
+unchanged). Until then nothing breaks: those components simply stay "End of life". Hosts reached with a
+normal shell need nothing. CVE matching is unaffected by maintenance mode: no CVE is hidden because of it.
+
 **Home Assistant as a source** - `preset: ha-update` with `entity: update.something` reads the installed and
 latest version from one of Home Assistant's update entities; `preset: ha-device` reads the `sw_version` of the
 device an entity belongs to (needs an admin token). Both use the Home Assistant url and token from `settings`.
@@ -283,7 +302,8 @@ so it needs `WOOD_PUBLIC_STATUS=true` (see Login):
 
 **ntfy and webhooks** - set `NTFY_URL` (the topic address) or `WEBHOOK_URL` in `.env`; the `ntfy` and `webhook`
 blocks in the example config are already wired to them. Each takes its own `events` filter (`kev`, `critical`,
-`high`, `cve`, `release`, `updated`, `eol`) and an optional `digest` time. A webhook's `format` is `json`
+`high`, `cve`, `release`, `updated`, `eol`, `maintenance`) and an optional `digest` time. `maintenance` is sent once
+when something you track moves from supported into maintenance mode, and only where it is listed. A webhook's `format` is `json`
 (`{title, message, url, priority}`, which Gotify accepts as it is), `discord` or `slack` (also Mattermost and
 Rocket.Chat). `webhook` and `ntfy` can each be a list to send to several places. Notifications about CVEs known
 to be exploited go out at the highest priority.

@@ -9,7 +9,8 @@ settings:
   nvd_api_key: ${NVD_API_KEY}      # optional but free; without it each CVE lookup waits ~6 s
   notify:
     # Every channel is optional: delete the blocks you do not use.
-    # event names: kev (known to be exploited), critical, high, cve (any), release, updated, eol
+    # event names: kev (known to be exploited), critical, high, cve (any), release, updated, eol,
+    # maintenance (normal support ended, security fixes continue; only sent where listed)
     ntfy:
       url: ${NTFY_URL}             # the topic address, e.g. https://ntfy.sh/my-private-topic
       token: ${NTFY_TOKEN}         # optional access token (or username / password)

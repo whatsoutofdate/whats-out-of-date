@@ -124,6 +124,9 @@ class Engine:
                      "group": parent.get("group", "Other"), "link": "", "parent": parent["id"], "component": key,
                      "label": cat["label"], "detect": detect, "ignore_cves": spec.get("ignore_cves") or [],
                      "cve": [] if spec.get("cve") is False else copy.deepcopy(cat.get("cve", []))}
+            if key in transport.ORIGIN_BINARIES:   # a distro may keep this one patched after upstream stops
+                child["origin"] = {"host": parent["host"], "command": transport.origin_command(
+                    key, parent["host"], parent.get("ctid"), container, parent.get("docker"), ssh_cfg)}
             if cat.get("eol"):
                 child["latest"] = {"type": "endoflife", "product": cat["eol"]}
             elif cat.get("github"):
@@ -245,22 +248,35 @@ class Engine:
             upd.update(latest="", latest_date="", latest_url="")
         upd.update(status=status, level=level)
 
-        # end of life
+        # support: end of life, or maintenance mode (normal support over, free security fixes continue)
         first = item.get("latest") or {}
         first = (first[0] if first else {}) if isinstance(first, list) else first
         product = (item.get("eol") or {}).get("product") or (found or {}).get("product") or (
             first["product"] if first.get("type") == "endoflife" else None)
+        changed = "changed_at" in upd
+        blank = {"eol_date": "", "eol": 0, "cycle": "", "support": "", "support_until": "", "support_note": ""}
         if product and current and mode == "version":
             try:
                 info = sources.eol_info(product, current, ctx)
-                upd.update(eol_date=info.get("eol_date", ""), eol=int(info.get("is_eol", False)),
-                           cycle=info.get("cycle", ""))
-                if info.get("is_eol"):
+                support, until, note = info.get("support", ""), info.get("support_until", ""), ""
+                if support == "eol" and item.get("origin"):
+                    support, until, note = self._distro_support(item, row, info, changed, ctx)
+                upd.update(eol_date=info.get("eol_date", ""), eol=int(support == "eol"), cycle=info.get("cycle", ""),
+                           support=support, support_until=until, support_note=note)
+                what = f"{item['name']} {current if item.get('parent') else info.get('cycle', '')}"
+                if support == "eol":
                     self.event(bucket, f"eol:{iid}:{info['cycle']}", "eol", item,
-                               f"{item['name']} {current if item.get('parent') else info['cycle']} is end of life "
-                               f"(since {info['eol_date']})")
+                               f"{what} is end of life (since {info['eol_date']})")
+                elif support == "maintenance" and row["support"] == "supported" and row["cycle"] == info["cycle"]:
+                    # only a move seen happening: never on first sight, nor on the first run after an upgrade
+                    self.event(bucket, f"maintenance:{iid}:{info['cycle']}", "maintenance", item,
+                               f"{what} is in maintenance mode" + (f" (security fixes until {until})" if until else ""))
             except Exception as e:
                 upd["latest_error"] = upd["latest_error"] or short(e)
+                if changed:   # what was known belongs to another version
+                    upd.update(blank)
+        elif found:
+            upd.update(blank)
 
         self.db.update_item(iid, **upd)
         # A version read from Home Assistant can be stale (see sources.ha_reload). If the item looks
@@ -277,6 +293,24 @@ class Engine:
                 except Exception as e:
                     log.warning("reload of %s failed: %s", spec["device_of"], short(e))
         self._check_cves(item, row, current, mode, status, upd.get("latest", ""), kev_feed, bucket, force_cve)
+
+    def _distro_support(self, item, row, info, changed, ctx):
+        """Upstream has ended this component's branch. If the installed package comes from a distro
+        release that still gets security fixes, it is in maintenance mode until that release ends.
+        Returns (support, until, note). Anything short of a clear yes leaves it end of life, quietly:
+        a probe that fails, or a host whose probe script is older than this check, is not an error."""
+        try:
+            cover = sources.distro_support(item["origin"], ctx)
+        except Exception as e:
+            log.info("origin probe for %s gave no answer: %s", item["id"], short(e))
+            if row["support"] == "maintenance" and row["support_note"] and not changed and row["cycle"] == info["cycle"]:
+                # same version as last time, when the probe did answer: one missed probe changes nothing
+                return "maintenance", row["support_until"], row["support_note"]
+            cover = None
+        if not cover:
+            return "eol", info.get("support_until", ""), ""
+        ended = f"Upstream ended {info['eol_date']}. " if info.get("eol_date") else "Upstream support has ended. "
+        return "maintenance", cover["until"], f"{ended}Security fixes from {cover['label']} (package {cover['version']})."
 
     def _release_date(self, item, found, ctx) -> str:
         """When was the installed version published? Known release first, then GitHub by tag."""
@@ -528,6 +562,7 @@ class Engine:
             "kev": sum(i["cve"]["kev"] for i in everything),
             "critical": sum(i["cve"]["critical"] for i in items),
             "eol": sum(i["eol"] for i in items),
+            "maintenance": sum(i["support"] == "maintenance" for i in everything),   # mostly components
             "errors": sum(bool(i["detect_error"]) for i in items),
             "components": len(parts),
             "components_at_risk": sum(bool(i["cve"]["total"] or i["eol"]) for i in parts),

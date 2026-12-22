@@ -10,6 +10,7 @@ Three ways, chosen from the item and the SSH settings for its host:
               through `docker exec` when the item names a container.
 
 The probe scripts hold the same fixed command list as COMMANDS below, so all three give the same output.
+The same goes for the `origin` probe (ORIGIN_SCRIPT), which says which package a component came from.
 """
 import re
 
@@ -29,6 +30,21 @@ COMMANDS = {
     "postgres": ["postgres --version", "psql --version"],
     "os": ["cat /etc/os-release"],
 }
+# Components whose installed package a distro may keep patched after upstream support ends, and the
+# binary that stands for each. Deliberately short: a distro does not promise fixes for every package.
+ORIGIN_BINARIES = {"openssl": "openssl", "python": "python3"}
+# What the origin probe runs, with the binary name as $1: which package owns the binary, and which
+# distro this is. Prints KEY=value lines. The probe scripts carry the same text, and it holds no
+# single quote, so it can be handed to `sh -c` inside one pair of them.
+ORIGIN_SCRIPT = r"""p=$(command -v "$1" 2>/dev/null) && p=$(readlink -f "$p" 2>/dev/null) || p=
+pkg=
+[ -n "$p" ] && pkg=$(dpkg-query -S "$p" 2>/dev/null | sed -n "1s/: .*//p")
+info=
+[ -n "$pkg" ] && info=$(dpkg-query -W -f "PACKAGE=\${Package}\nSOURCE=\${source:Package}\nVERSION=\${Version}\n" "$pkg" 2>/dev/null)
+if [ -n "$info" ]; then echo PACKAGED=yes; echo "$info"; else echo PACKAGED=no; fi
+echo "BINARY=$p"
+sed -n -e "s/^ID=/OS_ID=/p" -e "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
+exit 0"""
 DOCKER_FORMAT = '{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{index . "org.opencontainers.image.version"}}{{end}}'
 
 
@@ -57,6 +73,21 @@ def component_command(probe: str, host, ctid, container, docker, ssh_cfg) -> str
         return f"wood-probe component {where} {probe}"
     prefix = f"{docker or 'docker'} exec {where} " if container else ""
     return " || ".join(prefix + c for c in COMMANDS[probe])
+
+
+def origin_command(component: str, host, ctid, container, docker, ssh_cfg) -> str:
+    """The SSH command that reports which package owns a component's binary (the `origin` probe).
+    Only the components in ORIGIN_BINARIES have one."""
+    if component not in ORIGIN_BINARIES:
+        raise ValueError(f"no origin probe for component {component!r}")
+    where = check_name(container) if container else "-"
+    how = mode(host, ctid, ssh_cfg)
+    if how == "pve-probe":
+        return f"wood-probe origin {ctid} {where} {component}"
+    if how == "host-probe":
+        return f"wood-probe origin {where} {component}"
+    prefix = f"{docker or 'docker'} exec {where} " if container else ""
+    return f"{prefix}sh -c '{ORIGIN_SCRIPT}' sh {ORIGIN_BINARIES[component]}"
 
 
 def docker_image_command(host, ctid, container, ssh_cfg):

@@ -3,6 +3,20 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
+## Unreleased
+
+- **Maintenance mode:** a third support state between supported and end of life, shown in purple: normal
+  support has ended, but free security fixes still arrive until the date shown. It is read from
+  endoflife.date's end of active support, and for OpenSSL and Python from the Debian or Ubuntu package the
+  binary came from, so OpenSSL 3.0 on Debian 12 is no longer reported as end of life. The dashboard gains a
+  tile and a filter, the digests a section. Maintenance mode never counts as needing attention, and no CVE
+  is hidden because of it.
+- **Notifications:** a new event name, `maintenance`, sent once when something moves from supported into
+  maintenance mode. It is only sent to destinations that list it.
+- **Host scripts must be updated on each probed host** (`wood-probe` or `wood-host-probe`; `wood-gate` is
+  unchanged) for the package check to work there. Until then those components stay "End of life".
+- The database gains three columns on first start; nothing needs doing by hand.
+
 ## 0.1.0
 
 First public release.

@@ -435,7 +435,11 @@ def _github_tags(spec, ctx):
 
 
 def eol_info(product: str, current: str, ctx: Ctx) -> dict:
-    """endoflife.date: newest release overall, plus the cycle the installed version belongs to."""
+    """endoflife.date: newest release overall, plus the cycle the installed version belongs to.
+
+    `support` says where that cycle stands: eol (no free security fixes), maintenance (normal support
+    has ended, free security fixes continue until `support_until`) or supported. isMaintained is not
+    used: it stays true while paid support exists. Nor is isEoes, which is extended, usually paid, support."""
     releases = ctx.get_json(f"https://endoflife.date/api/v1/products/{product}")["result"]["releases"]
     cur = vnorm(current)
     newest = releases[0]
@@ -454,7 +458,49 @@ def eol_info(product: str, current: str, ctx: Ctx) -> dict:
                     cycle_latest_date=to_date(lat.get("date")),
                     cycle_link=lat.get("link") or f"https://endoflife.date/{product}",
                     eol_date=to_date(match.get("eolFrom")), is_eol=bool(match.get("isEol")))
+        info["support"] = "eol" if match.get("isEol") else "maintenance" if match.get("isEoas") else "supported"
+        info["support_until"] = info["eol_date"]
     return info
+
+
+# A package revision that names the Debian release it was built for: 3.0.22-1~deb12u2, 3.11.2-1+deb12u1.
+DEB_REVISION = re.compile(r"[+~]deb(\d+)u\d+$")
+
+
+def package_origin(text: str):
+    """Read the answer of the origin probe (see transport.ORIGIN_SCRIPT) and name the distro release
+    whose security team maintains the package, or None when nobody does: the binary is not from a
+    package, or the package is not clearly a Debian or Ubuntu one. Returns
+    {'product', 'release', 'label', 'version'}; raises ValueError when the answer is not a probe answer.
+
+    The release comes from the package itself where it says so. os-release alone is not enough: an
+    image can report Debian 13 and still carry OpenSSL from Debian 12."""
+    fields = {k: v.strip().strip("\"'") for k, v in re.findall(r"^([A-Z_]+)=(.*)$", text.replace("\r", ""), re.M)}
+    if fields.get("PACKAGED") not in ("yes", "no"):
+        raise ValueError(text.strip()[:120] or "no output")
+    version = fields.get("VERSION", "")
+    if fields["PACKAGED"] != "yes" or not re.fullmatch(r"[A-Za-z0-9.+~:-]{1,80}", version):
+        return None
+    m = DEB_REVISION.search(version)
+    if m:
+        return {"product": "debian", "release": m.group(1), "label": f"Debian {m.group(1)}", "version": version}
+    release = fields.get("OS_VERSION_ID", "")
+    if "ubuntu" in version and fields.get("OS_ID") == "ubuntu" and re.fullmatch(r"\d+\.\d+", release):
+        return {"product": "ubuntu", "release": release, "label": f"Ubuntu {release}", "version": version}
+    return None
+
+
+def distro_support(origin: dict, ctx: Ctx):
+    """For a component whose upstream branch has ended: is the installed package still maintained by a
+    supported distro release? Runs the read-only origin probe where the component lives. Returns
+    {'until', 'label', 'version'} when it is, None when it is not, and raises when the probe gave no answer."""
+    found = package_origin(ctx.ssh.run(origin["host"], origin["command"]))
+    if not found:
+        return None
+    info = eol_info(found["product"], found["release"], ctx)
+    if info.get("support") not in ("supported", "maintenance"):
+        return None
+    return {"until": info.get("support_until", ""), "label": found["label"], "version": found["version"]}
 
 
 def registry_digest(image: str) -> str:

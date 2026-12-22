@@ -81,7 +81,7 @@ def webhook(cfg: dict, title: str, message: str, url: str = "", urgent: bool = F
 
 
 def wanted(event: dict, kinds: list) -> bool:
-    """Does this event match a filter list like [kev, critical, high, release, updated, eol]?"""
+    """Does this event match a filter list like [kev, critical, high, release, updated, eol, maintenance]?"""
     kinds = [k.lower() for k in kinds or []]
     if event["kind"] == "cve":
         return ("kev" in kinds and event["kev"]) or event["severity"].lower() in kinds or "cve" in kinds
@@ -134,6 +134,10 @@ def digest_push(items: list, cves_by_item: dict) -> str:
     eol = [i["name"] for i in items if i["eol"]]
     if eol:
         lines.append("End of life: " + ", ".join(eol))
+    maint = [f"{i['name']} {i['current']}" if i.get("parent") else i["name"]
+             for i in items + comps if i.get("support") == "maintenance"]
+    if maint:
+        lines.append("Maintenance mode: " + ", ".join(maint[:8]) + (f", and {len(maint) - 8} more" if len(maint) > 8 else ""))
     risky = []
     for i in comps:
         n = len(cves_by_item.get(i["id"], []))
@@ -182,6 +186,11 @@ def digest_bodies(items: list, cves_by_item: dict, events: list, base_url: str):
         + (f" (released {i['latest_date']})" if i["latest_date"] else "") for i in outdated])
     section("End of life", [f"{i['name']} {i['current']} (branch {i['cycle']} ended {i['eol_date']})"
                             for i in items if i["eol"]])
+    section("Maintenance mode", [
+        f"{i['name']} {i['current']} (" + (f"security fixes until {i['support_until']}" if i.get("support_until")
+                                           else "security fixes only") + ")"
+        + (f" - {i['support_note']}" if i.get("support_note") else "")
+        for i in items if i.get("support") == "maintenance"])
     section("Since the last digest", [e["title"] for e in events])
     section("Could not be checked", [f"{i['name']}: {i['detect_error']}" for i in items if i["detect_error"]])
     if base_url:

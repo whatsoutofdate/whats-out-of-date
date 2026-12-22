@@ -40,7 +40,8 @@ class DB:
         self.path = path
         with self.conn() as c:
             c.executescript(SCHEMA)
-            for column in ("parent", "component", "label"):  # added after the first release
+            # added after the first release; `support` is "", supported, maintenance or eol
+            for column in ("parent", "component", "label", "support", "support_until", "support_note"):
                 try:
                     c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT DEFAULT ''")
                 except sqlite3.OperationalError:

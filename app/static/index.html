@@ -8,12 +8,12 @@
 <style>
 :root{
   --bg:#f4f5f7;--panel:#fff;--line:#e1e4ea;--text:#1c2330;--muted:#667085;
-  --ok:#1f8a5b;--info:#2563b8;--warn:#b7690f;--bad:#c2372d;--chip:#eef0f4;--accent:#1c2330;
+  --ok:#1f8a5b;--info:#2563b8;--warn:#b7690f;--bad:#c2372d;--maint:#7a3fc4;--chip:#eef0f4;--accent:#1c2330;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#12151b;--panel:#1a1f28;--line:#2a313d;--text:#e6e9ef;--muted:#8b95a7;
-  --ok:#4cc38a;--info:#6ea8f7;--warn:#e5a04a;--bad:#f0776c;--chip:#242b36;--accent:#e6e9ef;}}
+  --ok:#4cc38a;--info:#6ea8f7;--warn:#e5a04a;--bad:#f0776c;--maint:#b794f6;--chip:#242b36;--accent:#e6e9ef;}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{display:flex;align-items:center;gap:16px;padding:18px 28px 6px;flex-wrap:wrap}
@@ -28,11 +28,11 @@ body.viewer .adminonly{display:none}
 button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 button:disabled{opacity:.55;cursor:default}
 main{padding:10px 28px 60px;max-width:1280px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0 18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin:12px 0 18px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .tile b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
 .tile small{color:var(--muted)}
-.tile.bad b{color:var(--bad)}.tile.warn b{color:var(--warn)}.tile.info b{color:var(--info)}.tile.ok b{color:var(--ok)}
+.tile.bad b{color:var(--bad)}.tile.warn b{color:var(--warn)}.tile.info b{color:var(--info)}.tile.ok b{color:var(--ok)}.tile.maint b{color:var(--maint)}
 .bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .filter{border-radius:999px;padding:5px 13px}
 .filter.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
@@ -47,7 +47,7 @@ tr.item{cursor:pointer}tr.item:hover td{background:var(--chip)}
 .ver{font-family:var(--mono);font-size:13px}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip);white-space:nowrap}
-.pill.ok{color:var(--ok)}.pill.info{color:var(--info)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}
+.pill.ok{color:var(--ok)}.pill.info{color:var(--info)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}.pill.maint{color:var(--maint)}
 .pill.solid{background:var(--bad);color:#fff}
 .err{color:var(--bad);font-size:12px;margin-top:3px;max-width:340px;overflow-wrap:anywhere}
 aside{position:fixed;top:0;right:0;height:100%;width:min(560px,100%);background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(0,0,0,.18);transform:translateX(102%);transition:transform .18s;overflow-y:auto;padding:22px 24px 40px;z-index:5}
@@ -113,6 +113,7 @@ aside a,td a{color:var(--info);text-decoration:none}
     <button class="filter" data-f="attention">Needs attention</button>
     <button class="filter" data-f="outdated">Updates</button>
     <button class="filter" data-f="cve">CVEs</button>
+    <button class="filter" data-f="maintenance">Maintenance mode</button>
     <button class="filter" data-f="error">Unreachable</button>
     <button class="filter" data-f="components">Components</button>
     <div class="spacer"></div>
@@ -169,15 +170,19 @@ const days = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 864e5) :
 const ago = d => { const n = days(d); return n === null ? "" : n <= 0 ? "today" : n === 1 ? "yesterday" : n < 60 ? `${n} days ago` : `${Math.round(n / 30.4)} months ago`; };
 const day = d => (d || "").slice(0, 10);
 
+// Maintenance mode: normal support has ended but free security fixes still arrive. Worth knowing, not a fault.
+const maint = i => i.support === "maintenance" && !i.eol;
 function statusPill(i) {
   if (i.detect_error && !i.current) return `<span class="pill bad">Unreachable</span>`;
-  const eol = i.eol ? ` <span class="pill bad">End of life</span>` : "";
+  const eol = i.eol ? ` <span class="pill bad">End of life</span>`
+    : maint(i) ? ` <span class="pill maint"${i.support_note ? ` title="${esc(i.support_note)}"` : ""}>Maintenance mode</span><div class="sub">security fixes ${i.support_until ? "until " + esc(i.support_until) : "only"}</div>` : "";
   if (i.status === "ok") return `<span class="pill ok">Up to date</span>` + eol;
   if (i.status === "outdated") {
     const cls = i.level === "major" ? "warn" : "info";
     const label = {major: "Major update", minor: "Minor update", patch: "Patch update", image: "New image"}[i.level] || (/commits$/.test(i.level) ? i.level + " behind" : "Update");
     return `<span class="pill ${cls}">${label}</span>` + eol;
   }
+  if (i.status === "nolatest" && maint(i)) return eol.trim();
   if (i.status === "nolatest" && i.eol_date && !i.eol) return `<span class="pill ok">Supported</span><div class="sub">until ${esc(i.eol_date)}</div>`;
   if (i.status === "nolatest" && i.parent) return eol || `<span class="pill mute">Version only</span>`;
   if (i.status === "nolatest") return `<span class="pill mute">No upstream source</span>` + eol;
@@ -205,7 +210,8 @@ const pass = i => {
   const q = $("#search").value.toLowerCase();
   if (q && !i.name.toLowerCase().includes(q)) return false;
   return filter === "all" || (filter === "attention" && attention(i)) || (filter === "outdated" && i.status === "outdated")
-    || (filter === "cve" && i.cve.total > 0) || (filter === "error" && i.detect_error);
+    || (filter === "cve" && i.cve.total > 0) || (filter === "error" && i.detect_error)
+    || (filter === "maintenance" && (maint(i) || kidsOf(i.id).some(maint)));
 };
 
 function render() {
@@ -217,7 +223,7 @@ function render() {
   const tile = (n, label, cls) => `<div class="tile ${n ? cls : ""}"><b>${n ?? 0}</b><small>${label}</small></div>`;
   $("#tiles").innerHTML = tile(s.total, "tracked", "") + tile(s.outdated, "updates available", "info")
     + tile(s.vulnerable, "with known CVEs", "warn") + tile(s.kev, "exploited in the wild", "bad")
-    + tile(s.eol, "end of life", "bad") + tile(s.errors, "unreachable", "warn")
+    + tile(s.eol, "end of life", "bad") + tile(s.maintenance, "maintenance mode", "maint") + tile(s.errors, "unreachable", "warn")
     + (s.components ? tile(s.components_at_risk, `of ${s.components} components at risk`, "warn") : "");
   let html = "", group = null;
   const byName = Object.fromEntries(state.items.map(i => [i.id, i]));
@@ -232,7 +238,7 @@ function render() {
     if (heading !== group) { group = heading; html += `<tr class="group"><td colspan="6">${esc(group)}</td></tr>`; }
     const kids = filter === "components" ? [] : kidsOf(i.id);
     const relies = kids.length ? `<div class="sub">relies on ` + kids.map(c =>
-      `<span${risky(c) ? ' style="color:var(--bad)"' : ""}>${esc(c.label === "OS" || c.label === "Host OS" ? c.current || c.label : c.label + " " + c.current)}</span>`).join(", ") + `</div>` : "";
+      `<span${risky(c) ? ' style="color:var(--bad)"' : maint(c) ? ' style="color:var(--maint)"' : ""}>${esc(c.label === "OS" || c.label === "Host OS" ? c.current || c.label : c.label + " " + c.current)}</span>`).join(", ") + `</div>` : "";
     const title = filter === "components" ? (byName[i.parent]?.name || i.name) : i.name;
     const installedAge = i.installed_release_date ? `released ${day(i.installed_release_date)}` : "";
     const latestCell = i.latest ? `<div class="ver">${esc(i.latest)}</div><div class="sub">${i.latest_date ? "released " + day(i.latest_date) + " · " + ago(i.latest_date) : ""}</div>`
@@ -269,7 +275,8 @@ async function openPanel(id, quiet) {
       <div>Installed</div><div><span class="ver">${esc(d.current) || "&ndash;"}</span>${d.installed_release_date ? ` <span class="sub">released ${day(d.installed_release_date)}</span>` : ""}</div>
       <div>Latest</div><div><span class="ver">${esc(d.latest) || "&ndash;"}</span>${d.latest_date ? ` <span class="sub">released ${day(d.latest_date)}</span>` : ""} ${d.latest_url ? link(d.latest_url, "release notes") : ""}</div>
       <div>Status</div><div>${statusPill(d)} ${lag ? `<span class="sub">${lag}</span>` : ""}</div>
-      ${d.cycle ? `<div>Branch</div><div>${esc(d.cycle)}${d.eol_date ? ` · security support ${d.eol ? "ended" : "until"} ${esc(d.eol_date)}` : ""}</div>` : ""}
+      ${d.cycle ? `<div>Branch</div><div>${esc(d.cycle)}${!d.eol_date ? "" : d.support_note ? ` · upstream support ended ${esc(d.eol_date)}` : ` · security support ${d.eol ? "ended" : "until"} ${esc(d.eol_date)}`}</div>` : ""}
+      ${maint(d) ? `<div>Support</div><div><span style="color:var(--maint);font-weight:600">Maintenance mode</span> · security fixes ${d.support_until ? "until " + esc(d.support_until) : "only"}${d.support_note ? `<div class="sub">${esc(d.support_note)}</div>` : ""}</div>` : ""}
       <div>Checked</div><div>${d.checked_at ? new Date(d.checked_at).toLocaleString() : "never"}</div>
       ${d.detect_error ? `<div>Detection</div><div class="err">${esc(d.detect_error)}</div>` : ""}
       ${d.latest_error ? `<div>Upstream</div><div class="err">${esc(d.latest_error)}</div>` : ""}
