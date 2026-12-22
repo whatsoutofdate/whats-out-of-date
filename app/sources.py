@@ -348,6 +348,8 @@ def _latest_one(spec, found: dict, ctx: Ctx):
                 behind = _gh(ctx, f"repos/{repo}/compare/{current}...{branch}").get("ahead_by")
             except Exception:
                 behind = None
+        if behind == 0:   # nothing on the branch is missing here: a build from work that is ahead of it
+            return {"version": current, "date": "", "url": f"https://github.com/{repo}/commits/{branch}", "behind": 0}
         link = f"https://github.com/{repo}/compare/{current}...{branch}" if current else f"https://github.com/{repo}/commits/{branch}"
         return {"version": head["sha"][:7], "date": to_date(head["commit"]["committer"]["date"]), "url": link,
                 "behind": behind}

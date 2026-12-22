@@ -91,6 +91,18 @@ def test_data_from_before_the_rename_is_carried_over(tmp_path):
     assert sqlite3.connect(tmp_path / "wood.db").execute("select name from sqlite_master where name='marker'").fetchone()
 
 
+def test_a_build_ahead_of_the_branch_it_is_compared_with_is_not_behind():
+    ctx = Ctx()
+    ctx.settings = {}
+    answers = {"commits/main": {"sha": "b" * 40, "commit": {"committer": {"date": "2026-12-01T00:00:00Z"}}}}
+    ctx.get_json = lambda url, headers=None: next(v for k, v in answers.items() if url.endswith(k))
+    spec, found = {"type": "github_commits", "repo": "o/r"}, {"version": "aaaaaaa", "mode": "commit"}
+    answers["compare/aaaaaaa...main"] = {"ahead_by": 3}
+    assert sources.latest({"latest": spec}, found, ctx)["version"] == "bbbbbbb"
+    answers["compare/aaaaaaa...main"] = {"ahead_by": 0}      # e.g. the dev image, which holds all of main and more
+    assert sources.latest({"latest": spec}, found, ctx)["version"] == "aaaaaaa"
+
+
 def test_the_app_reads_its_own_versions_without_any_host(monkeypatch):
     import platform
     from app.sources import detect

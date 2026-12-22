@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   pull_request:
 
@@ -20,7 +20,8 @@ jobs:
         run: for f in host-scripts/*; do sh -n "$f"; done
 
   image:
-    # Publishes ghcr.io/<owner>/<repo>: `edge` from main, and the version plus `latest` from a v* tag.
+    # Publishes ghcr.io/<owner>/<repo>: `edge` from main, `dev` from the dev branch (work not yet merged
+    # to main, for a test install), and the version plus `latest` from a v* tag.
     needs: test
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -42,6 +43,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=edge,enable={{is_default_branch}}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
       - uses: docker/build-push-action@v6
