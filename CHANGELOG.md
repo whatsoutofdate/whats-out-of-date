@@ -3,7 +3,7 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.2.0
 
 - **Maintenance mode:** a third support state between supported and end of life, shown in purple: normal
   support has ended, but free security fixes still arrive until the date shown. It is read from
@@ -16,6 +16,10 @@ this file says so when they do.
 - **Host scripts must be updated on each probed host** (`wood-probe` or `wood-host-probe`; `wood-gate` is
   unchanged) for the package check to work there. Until then those components stay "End of life".
 - The database gains three columns on first start; nothing needs doing by hand.
+- **Images:** a `dev` image is built from the `dev` branch, for trying changes before they reach `main`. It
+  may break.
+- **Fixed:** a build that already contains everything on the branch it is compared with is no longer shown
+  as commits behind.
 
 ## 0.1.0
 
