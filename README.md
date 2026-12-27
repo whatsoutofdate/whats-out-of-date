@@ -198,6 +198,25 @@ ik-llama:
 Do not point SSH items at a host until its account exists: repeated failed logins can trip
 sshguard (pfSense) or auto-block (Synology) against its address.
 
+## Splitting the config into several files
+
+A long `items:` list can be split up. Every `*.yaml` file in an `items` folder next to `config.yaml`
+(`config/items/*.yaml`) is read as more of that list, written the same way:
+
+```yaml
+# config/items/media.yaml
+- {name: Plex, group: Media, preset: plex, url: "http://192.168.0.30:32400", token: "${PLEX_TOKEN}"}
+- name: Jellyfin
+  group: Media
+  preset: docker
+  host: 192.168.0.20
+  container: jellyfin
+```
+
+Items from `config.yaml` come first, then each file's in file name order. `settings:` and `ssh:` stay in
+`config.yaml`, which no longer needs an `items:` list of its own. Presets and `${NAME}` secrets work in these
+files as they do in `config.yaml`, and they can be created and edited under **Settings > Configuration**.
+
 ## Presets
 
 A preset is a named recipe for one product: how to read its installed version, where to find the latest

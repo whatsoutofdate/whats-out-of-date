@@ -8,6 +8,8 @@ this file says so when they do.
 - **Install scripts for the probes:** `host-scripts/install-proxmox-node.sh` and `install-linux-host.sh` set up
   the `wood` user, the two scripts, the sudo rule and the restricted key; `uninstall.sh` removes them again.
   They are written to be read before they are run: one command per line, each with a comment.
+- **Items folder:** `config/items/*.yaml` holds more of the `items:` list, so a long config can be split into
+  several files. They can be created and edited on the settings page.
 
 ## 0.2.0
 

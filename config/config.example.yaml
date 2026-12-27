@@ -49,6 +49,7 @@ ssh:
 
 # Every item: name, group, then either a preset (built-in, or your own in config/presets/; see README) or your own
 # detect / latest / cve blocks. Anything set on the item replaces that part of the preset.
+# A long list can be split up: every file in config/items/ is read as more of this list (see README).
 # The first item works as it is. The rest are examples: uncomment the ones that match what you run and
 # change their addresses.
 items:

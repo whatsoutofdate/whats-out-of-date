@@ -111,6 +111,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     <p>What is tracked and how it tells you. A file is checked before it is saved, and the version it replaces is kept in <code>data/config-backups</code>. Changes apply at once. Secrets are written as <code>${NAME}</code> here and given a value under Secrets.</p>
     <div class="row">
       <div><label for="file">File</label><select id="file"></select></div>
+      <button id="newItems">New items file</button>
       <button id="newPreset">New preset file</button>
       <div class="spacer"></div>
       <button id="delFile" class="danger" style="display:none">Delete this file</button>
@@ -276,7 +277,7 @@ async function loadFiles(keep) {
 async function openFile(name) {
   const f = await api("api/config/file?name=" + encodeURIComponent(name));
   currentFile = name; loadedText = f.text; $("#editor").value = f.text; markDirty(); say("#cfgMsg", "");
-  $("#delFile").style.display = name.startsWith("presets/") ? "" : "none";
+  $("#delFile").style.display = /^(items|presets)\//.test(name) ? "" : "none";
 }
 $("#file").onchange = async () => { if (leaveEditor()) await openFile($("#file").value); else $("#file").value = currentFile; };
 $("#editor").addEventListener("input", markDirty);
@@ -297,6 +298,17 @@ $("#save").onclick = async () => {
   try {
     await api("api/config/file", "PUT", {name: currentFile, text: $("#editor").value});
     loadedText = $("#editor").value; markDirty(); say("#cfgMsg", "Saved and in use.", "ok");
+  } catch (e) { say("#cfgMsg", e.message, "bad"); }
+};
+$("#newItems").onclick = async () => {
+  if (!leaveEditor()) return;
+  let name = prompt("Name for the new items file (letters, digits, dashes), for example a group or a host:", "media");
+  if (!name) return;
+  name = "items/" + name.trim().replace(/\.ya?ml$/i, "") + ".yaml";
+  const text = "# More items, written exactly like the items: list in config.yaml.\n# They are added after the ones in config.yaml.\n# - {name: My App, group: Apps, preset: manual}\n";
+  try {
+    await api("api/config/file", "PUT", {name, text});
+    await loadFiles(name); say("#cfgMsg", "Created " + name + ".", "ok");
   } catch (e) { say("#cfgMsg", e.message, "bad"); }
 };
 $("#newPreset").onclick = async () => {

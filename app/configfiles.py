@@ -1,5 +1,5 @@
-"""Reading and writing the configuration from the settings page: config.yaml, the user's preset files,
-and the secrets that ${NAME} placeholders refer to.
+"""Reading and writing the configuration from the settings page: config.yaml, the user's item and preset
+files, and the secrets that ${NAME} placeholders refer to.
 
 A file is only saved after the whole configuration has been loaded with the new text and found valid.
 The version it replaces is kept in <data>/config-backups. Secrets are stored in <data>/secrets.json,
@@ -12,7 +12,11 @@ import shutil
 import tempfile
 import time
 
-PRESET_FILE = re.compile(r"^presets/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
+import yaml
+
+# The two folders next to config.yaml that hold more YAML: items/ (more of the `items:` list) and presets/.
+FOLDERS = ("items", "presets")
+EXTRA_FILE = re.compile(r"^(items|presets)/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
 SECRET_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 KEEP_BACKUPS = 20
 MAX_SIZE = 512 * 1024
@@ -52,6 +56,32 @@ def save_secret(data_dir: str, name: str, value):
     os.replace(tmp, secrets_path(data_dir))
 
 
+# ------------------------------------------------------------------ item files
+def load_item_files(folder: str) -> list:
+    """The items in every *.yaml / *.yml file of a folder, in file name order. Each file is a YAML list
+    written exactly like the `items:` list in config.yaml. Raises ValueError naming the file."""
+    if not os.path.isdir(folder):
+        return []
+    out = []
+    for where in sorted(f for f in os.listdir(folder) if f.endswith((".yaml", ".yml")) and not f.startswith(".")):
+        try:
+            with open(os.path.join(folder, where), encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            raise ValueError(f"items file {where}: {e}") from None
+        if data is None:                  # an empty file, or one that is all comments
+            continue
+        if not isinstance(data, list):
+            raise ValueError(f"items file {where}: expected a list of items, written like the `items:` list in config.yaml")
+        for n, it in enumerate(data, 1):
+            if not isinstance(it, dict):
+                raise ValueError(f"items file {where}: item #{n} must be a mapping with at least a `name`")
+            if not it.get("name") or not isinstance(it["name"], (str, int, float)):
+                raise ValueError(f"items file {where}: item #{n} has no `name`")
+        out += data
+    return out
+
+
 # ------------------------------------------------------------------ files
 class Files:
     def __init__(self, config_path: str, data_dir: str):
@@ -63,14 +93,16 @@ class Files:
     def _path(self, name: str) -> str:
         if name == self.main:
             return self.config_path
-        if PRESET_FILE.match(name):
+        if EXTRA_FILE.match(name):
             return os.path.join(self.folder, *name.split("/"))
-        raise ValueError(f"only {self.main} and presets/<name>.yaml can be edited here")
+        raise ValueError(f"only {self.main}, items/<name>.yaml and presets/<name>.yaml can be edited here")
 
     def names(self) -> list:
-        presets = os.path.join(self.folder, "presets")
-        found = sorted("presets/" + f for f in (os.listdir(presets) if os.path.isdir(presets) else [])
-                       if PRESET_FILE.match("presets/" + f))
+        found = []
+        for sub in FOLDERS:
+            folder = os.path.join(self.folder, sub)
+            found += sorted(f"{sub}/{f}" for f in (os.listdir(folder) if os.path.isdir(folder) else [])
+                            if EXTRA_FILE.match(f"{sub}/{f}"))
         return [self.main] + found
 
     def read(self, name: str) -> str:
@@ -92,7 +124,8 @@ class Files:
         tmp = tempfile.mkdtemp(prefix="pw-config-")
         if os.path.exists(self.config_path):
             shutil.copy(self.config_path, os.path.join(tmp, self.main))
-        os.makedirs(os.path.join(tmp, "presets"))
+        for sub in FOLDERS:
+            os.makedirs(os.path.join(tmp, sub))
         for other in self.names()[1:]:
             shutil.copy(self._path(other), os.path.join(tmp, *other.split("/")))
         copy = os.path.join(tmp, os.path.relpath(target, self.folder))
@@ -117,7 +150,7 @@ class Files:
             os.remove(os.path.join(folder, stale))
 
     def write(self, name: str, text):
-        """Replace a file (or delete a preset file when text is None), keeping a backup of the old one."""
+        """Replace a file (or delete an items or preset file when text is None), keeping a backup of the old one."""
         target = self._path(name)
         if text is None and name == self.main:
             raise ValueError(f"{self.main} cannot be deleted")

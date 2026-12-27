@@ -129,3 +129,44 @@ def test_component_commands_follow_the_kind_of_host(load):
         "Pve: Host OS": "wood-probe component 104 - os",
         "Lxc: PHP": "wood-probe component 103 - php",
     }
+
+
+def test_item_files_add_to_the_items_in_config_yaml(load, monkeypatch):
+    monkeypatch.setenv("NAS_TOKEN", "s3cret")
+    e = load("""
+        items:
+          - {name: First, preset: manual}
+        """, {"mine.yaml": "myapp:\n  detect: {type: http, url: '{url}/v', json: version}\n"}, {
+        "b-media.yaml": """
+        # a comment
+        - {name: Plex, preset: myapp, url: "http://x:1", token: "${NAS_TOKEN}"}
+        - name: Other
+          preset: manual
+        """,
+        "a-network.yml": "- {name: Router, preset: manual}\n",
+        "empty.yaml": "# nothing here yet\n",
+        "notes.txt": "- not yaml, not read\n",
+        ".hidden.yaml": "- {name: Hidden, preset: manual}\n"})
+    assert e.config_error == ""
+    assert [i["name"] for i in e.items] == ["First", "Router", "Plex", "Other"]   # config.yaml first, then by file name
+    assert [i["position"] for i in e.items] == [0, 1, 2, 3]
+    plex = e.items[2]
+    assert plex["detect"]["url"] == "http://x:1/v" and plex["token"] == "s3cret"    # presets and ${NAME} work there too
+
+
+def test_config_yaml_needs_no_items_of_its_own(load):
+    e = load("settings: {check_interval_hours: 12}\n", items={"all.yaml": "- {name: Only, preset: manual}\n"})
+    assert e.config_error == "" and [i["name"] for i in e.items] == ["Only"] and e.settings["check_interval_hours"] == 12
+
+
+@pytest.mark.parametrize("text, message", [
+    ("- {name: A, preset: manual\n", "items file x.yaml:"),
+    ("items:\n  - {name: A, preset: manual}\n", "items file x.yaml: expected a list of items"),
+    ("- just a word\n", "items file x.yaml: item #1 must be a mapping"),
+    ("- {name: A, preset: manual}\n- {preset: manual}\n", "items file x.yaml: item #2 has no `name`"),
+    ("- {name: A, preset: nope}\n", "item 'A': unknown preset 'nope'"),
+    ("- {name: First, preset: manual}\n", "item 'First': same id as item 'First'"),
+])
+def test_mistakes_in_an_item_file_name_the_file_or_the_item(load, text, message):
+    e = load("items:\n  - {name: First, preset: manual}\n", items={"x.yaml": text})
+    assert message in e.config_error

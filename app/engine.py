@@ -40,14 +40,19 @@ class Engine:
 
     # ------------------------------------------------------------ config
     def parse(self, config_path: str):
-        """Read a config file and its presets folder into (settings, ssh settings, items).
-        Raises ValueError, naming the item and field, when something in it is wrong."""
+        """Read a config file, with the items and presets folders next to it, into (settings, ssh settings,
+        items). Raises ValueError, naming the item and field, when something in it is wrong."""
+        secrets = configfiles.load_secrets(self.data_dir)
+        folder = os.path.dirname(os.path.abspath(config_path))
         with open(config_path, encoding="utf-8") as f:
-            raw = env_subst(yaml.safe_load(f) or {}, configfiles.load_secrets(self.data_dir))
+            raw = env_subst(yaml.safe_load(f) or {}, secrets)
         validate.report(validate.check_raw(raw))
-        presets = load_presets(os.path.join(os.path.dirname(os.path.abspath(config_path)), "presets"))
+        # items/*.yaml holds more of the `items:` list, for splitting a long config. They come after
+        # config.yaml's own items, in file name order.
+        listed = (raw.get("items") or []) + env_subst(configfiles.load_item_files(os.path.join(folder, "items")), secrets)
+        presets = load_presets(os.path.join(folder, "presets"))
         items, parents = [], []
-        for it in raw.get("items") or []:
+        for it in listed:
             preset = it.get("preset")
             if preset and preset not in presets:
                 raise ValueError(f"item {it.get('name')!r}: unknown preset {preset!r}{validate.suggest(preset, presets)}")

@@ -251,9 +251,29 @@ def test_preset_files_can_be_created_used_and_deleted(web, tmp_path):
     assert c.get("/api/config").json()["files"] == ["config.yaml"]
 
 
+def test_item_files_can_be_created_used_and_deleted(web, tmp_path):
+    main, new, pw = web()
+    c = signed_in(new, "admin", pw)
+    more = "- {name: Extra, preset: manual}\n"
+    assert c.put("/api/config/file", headers=H, json={"name": "items/media.yaml", "text": more}).status_code == 200
+    assert c.put("/api/config/file", headers=H, json={"name": "presets/mine.yaml", "text": "myapp: {detect: {type: manual}}\n"}).status_code == 200
+    assert c.get("/api/config").json()["files"] == ["config.yaml", "items/media.yaml", "presets/mine.yaml"]
+    assert c.get("/api/config/file", params={"name": "items/media.yaml"}).json()["text"] == more
+    assert [i["name"] for i in main.engine.items][-1] == "Extra"                 # in use without a restart
+    # a broken file, or one that repeats an item, is refused and nothing changes
+    for bad in ("- {name: Extra\n", "name: Extra\n", "- {name: Extra, preset: manual}\n- {name: Extra, preset: manual}\n"):
+        assert c.put("/api/config/file", headers=H, json={"name": "items/media.yaml", "text": bad}).status_code == 422
+    assert (tmp_path / "config" / "items" / "media.yaml").read_text() == more
+    assert c.delete("/api/config/file?name=items/media.yaml", headers=H).status_code == 200
+    assert "Extra" not in [i["name"] for i in main.engine.items]
+    assert not (tmp_path / "config" / "items" / "media.yaml").exists()
+    assert any(f.startswith("items__media.yaml.") for f in os.listdir(tmp_path / "data" / "config-backups"))
+
+
 @pytest.mark.parametrize("name", ["../auth.json", "/etc/passwd", "presets/../../x.yaml", "presets/x.txt", "ssh/id_ed25519",
-                                  "presets/.hidden.yaml", "other.yaml", "presets\\x.yaml", ""])
-def test_only_config_and_preset_files_can_be_read_or_written(web, name):
+                                  "presets/.hidden.yaml", "other.yaml", "presets\\x.yaml", "", "items/../config.yaml",
+                                  "items/x.txt", "items/.hidden.yaml", "items/sub/x.yaml", "items\\x.yaml", "Items/x.yaml"])
+def test_only_config_item_and_preset_files_can_be_read_or_written(web, name):
     _, new, pw = web()
     c = signed_in(new, "admin", pw)
     assert c.get("/api/config/file", params={"name": name}).status_code == 400
