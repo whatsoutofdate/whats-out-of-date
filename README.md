@@ -146,10 +146,26 @@ only sudo rule is the probe script. Items use `host:` = the node and `ctid:` = t
 `proxmox-probe`, `pihole-probe`, `pihole-docker-probe`, `frigate-probe` and `docker` presets. If a container
 moves to another node, change its `host:`. To add a probe, add a `case` branch to the script on each node.
 
+**Install script.** `host-scripts/install-proxmox-node.sh` does the steps above. Copy it to the node together
+with `wood-probe`, `wood-gate` and your `config/ssh/id_ed25519.pub`, all in one folder, and run it as root:
+
+```sh
+sh install-proxmox-node.sh
+```
+
+It is written to be read first: one command per line, each with a comment saying what it does. It needs
+`sudo`, which Proxmox does not come with (`apt install sudo`), and it installs no software itself.
+`host-scripts/uninstall.sh` removes everything it added, including the `wood` user.
+
 ## Linux and Docker hosts: the same locked-down command
 
 A plain Linux or Docker host can be locked down the same way, which is the safer choice for Docker hosts:
 reading versions inside containers needs `docker exec`, and a shell account allowed to run that is as good as root.
+
+**Install script.** `host-scripts/install-linux-host.sh` does steps 1 to 3 on Debian and Ubuntu. Copy it to
+the host together with `wood-host-probe`, `wood-gate` and your `config/ssh/id_ed25519.pub`, all in one folder,
+run `sh install-linux-host.sh` as root, then do step 4. Like the Proxmox one it is commented line by line,
+needs `sudo` to be installed already, and is undone by `host-scripts/uninstall.sh`. By hand, the steps are:
 
 1. Install `host-scripts/wood-host-probe` as `/usr/local/sbin/wood-probe` (root-owned, mode 755) and
    `host-scripts/wood-gate` as `/usr/local/bin/wood-gate`.

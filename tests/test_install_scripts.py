@@ -1,0 +1,80 @@
+"""The install scripts are meant to be read by someone who does not write shell: one plain command
+per line, a comment above every step, and the same paths the probe scripts and the README use."""
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "host-scripts"
+INSTALLERS = ["install-linux-host.sh", "install-proxmox-node.sh", "uninstall.sh"]
+KEY_PATTERN = "(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?"
+
+
+def commands(name):
+    """(line number, text) of every line that is not blank and not a comment."""
+    lines = (SCRIPTS / name).read_text(encoding="utf-8").split("\n")
+    return [(n, line) for n, line in enumerate(lines, 1) if line.strip() and not line.lstrip().startswith("#")]
+
+
+@pytest.mark.parametrize("name", INSTALLERS)
+def test_no_line_joins_two_commands(name):
+    for n, line in commands(name):
+        bare = re.sub(r'"(\\.|[^"\\])*"', '""', line)          # what is inside quotes is text, not shell
+        bare = re.sub(r";\s*then\s*$", "", bare)                # "if ...; then" is one statement
+        for joiner in ("&&", "||", ";", "|", "`"):
+            assert joiner not in bare, f"{name}:{n} joins commands with {joiner!r}: {line}"
+
+
+@pytest.mark.parametrize("name", INSTALLERS)
+def test_every_step_has_a_comment_above_it(name):
+    lines = (SCRIPTS / name).read_text(encoding="utf-8").split("\n")
+    assert lines[0] == "#!/bin/sh" and "\r" not in "".join(lines)
+    for n, line in enumerate(lines[1:], 2):
+        if not line.strip() or line.startswith(("#", " ")) or line in ("else", "fi") or line.startswith("echo "):
+            continue                                            # inside a block, or a message that explains itself
+        above = lines[n - 2]
+        assert above.startswith("#"), f"{name}:{n} has no comment above it: {line}"
+
+
+def test_the_two_installers_differ_only_in_what_they_install():
+    linux = [line for _, line in commands("install-linux-host.sh") if not line.lstrip().startswith("echo ")]
+    proxmox = [line for _, line in commands("install-proxmox-node.sh") if not line.lstrip().startswith("echo ")]
+    assert [line.replace("wood-host-probe", "wood-probe") for line in linux] == proxmox
+
+
+def test_the_installers_use_the_paths_the_gate_and_the_readme_use():
+    gate = (SCRIPTS / "wood-gate").read_text(encoding="utf-8")
+    assert "exec sudo -n /usr/local/sbin/wood-probe" in gate
+    for name in INSTALLERS[:2]:
+        text = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert "/usr/local/sbin/wood-probe\n" in text and "wood-gate /usr/local/bin/wood-gate\n" in text
+        assert 'echo "wood ALL=(root) NOPASSWD: /usr/local/sbin/wood-probe" > /etc/sudoers.d/wood.new' in text
+        assert 'echo "command=\\"/usr/local/bin/wood-gate\\",restrict $key" > /home/wood/.ssh/authorized_keys' in text
+        assert f'grep -q -x -E "{KEY_PATTERN}" id_ed25519.pub' in text
+    removed = (SCRIPTS / "uninstall.sh").read_text(encoding="utf-8")
+    for path in ("/etc/sudoers.d/wood", "/usr/local/sbin/wood-probe", "/usr/local/bin/wood-gate"):
+        assert f"rm -f {path}\n" in removed
+
+
+@pytest.mark.parametrize("key, accepted", [
+    ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc+/= wood", True),
+    ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc", True),
+    ("ssh-rsa AAAAB3NzaC1yc2E user@host.lan", True),
+    ("ecdsa-sha2-nistp256 AAAAE2VjZHNh x", True),
+    ('ssh-ed25519 AAAA" ,no-pty wood', False),
+    ('command="sh" ssh-ed25519 AAAA wood', False),
+    ("ssh-ed25519 AAAA wood extra words", False),
+    ("-----BEGIN OPENSSH PRIVATE KEY-----", False),
+    ("ssh-ed25519", False),
+    ("", False),
+])
+def test_what_counts_as_a_public_key(key, accepted):
+    assert bool(re.fullmatch(KEY_PATTERN, key)) is accepted
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize("name", INSTALLERS)
+def test_the_scripts_parse(name):
+    assert subprocess.run([shutil.which("sh"), "-n", str(SCRIPTS / name)], capture_output=True, timeout=30).returncode == 0

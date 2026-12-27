@@ -3,6 +3,12 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
+## Unreleased
+
+- **Install scripts for the probes:** `host-scripts/install-proxmox-node.sh` and `install-linux-host.sh` set up
+  the `wood` user, the two scripts, the sudo rule and the restricted key; `uninstall.sh` removes them again.
+  They are written to be read before they are run: one command per line, each with a comment.
+
 ## 0.2.0
 
 - **Maintenance mode:** a third support state between supported and end of life, shown in purple: normal
