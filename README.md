@@ -243,11 +243,22 @@ What's Out of Date's own web page, not in pfSense.
    ```
 
    Use `preset: pfsense-plus` if the firewall runs pfSense Plus (versions like 26.07).
+
+   What's Out of Date logs in as `wood` unless your configuration says otherwise. If the `ssh:` section
+   at the top of the file has a `user:` line with another name, add the firewall under `hosts:` there
+   so that this one host uses `wood`:
+
+   ```yaml
+   ssh:
+     hosts:
+       192.168.0.1: {user: wood}
+   ```
 9. **Check it.** Still in What's Out of Date, open the new item on the dashboard and press **Re-check
    this item**. It should show the installed version, such as 2.8.1, and the latest one.
 
-If it fails with a login error, do not keep retrying: after a few failed logins pfSense blocks the
-address for a while. Check that the key is on one line and that step 7 was saved.
+If it fails with a login error, do not keep retrying: after a few failed logins pfSense stops answering
+that address for a few minutes, and the error changes to a timeout. Check that the key is on one line,
+that step 7 was saved, and that the user name matches (see step 8), then wait a few minutes and try again.
 
 To undo all of this, delete the `wood` user in **System > User Manager**.
 
