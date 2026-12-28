@@ -15,10 +15,13 @@ Roughly in this order.
    choices are in `data/users/<name>.yaml`, as `groups:` and `hidden:`, with room for `theme:`.
 2. **Generated passwords** (done). Wherever a password is typed in, WOOD offers a generated one, which you
    can replace with your own.
-3. **Themes.**
-4. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
+3. **SSH key made and replaced by WOOD.** Create the key on first use instead of with `ssh-keygen`, and
+   replace it later without losing access: the old and new key both work until every host has the new
+   one, and the page shows which hosts still need it. WOOD does not push keys to hosts itself.
+4. **Themes.**
+5. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button are the first parts of this.
-5. **A rewrite of the documentation**, as the last step before 1.0.
+6. **A rewrite of the documentation**, as the last step before 1.0.
 
 ## Possible later
 
@@ -47,6 +50,17 @@ What it asks of code written now:
 - **The personal filter is not a starting point for this.** It is lifted by the user with `?all=1`, and a
   hidden item can still be opened. A restriction would be a separate check, made before the filter, that
   the user cannot lift.
+
+### Post-quantum SSH keys
+
+The key WOOD logs in with is a signature key (Ed25519). OpenSSH has no post-quantum signature key type
+yet, so there is nothing to move to today. The key exchange, which is what protects a recorded session
+from being decrypted later, is already a post-quantum hybrid (ML-KEM with X25519) whenever the host's SSH
+server offers it.
+
+What it asks of code written now: do not build the key's type into file names, settings or page text.
+Key generation and rotation take the type as a value, so a new one is a new option and an ordinary
+rotation, not a rewrite.
 
 ### Notifications per user
 
