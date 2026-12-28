@@ -19,6 +19,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-a
 header{display:flex;align-items:center;gap:16px;padding:18px 28px 6px;flex-wrap:wrap}
 h1{font-size:20px;margin:0;letter-spacing:-.01em}
 h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:10px}
+h1 #pageTitle{color:inherit;font-weight:inherit;font-size:inherit;margin:0}
 .spacer{flex:1}
 button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 14px;border-radius:8px;cursor:pointer}
 button:hover{border-color:var(--muted)}
@@ -37,6 +38,9 @@ main{padding:10px 28px 60px;max-width:1280px}
 #orderBar{display:none;position:sticky;top:0;z-index:5;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--info);border-radius:10px;padding:10px 14px;margin-bottom:10px}
 body.ordering #orderBar{display:flex}
 body.ordering .bar,body.ordering .tiles{display:none}
+.chips{display:flex;gap:8px}
+@media (min-width:861px){.chips{display:none}}
+@media (max-width:860px){#orderBar{top:49px}.chips{flex:1 1 100%;overflow-x:auto;padding-bottom:4px}.chips .filter{white-space:nowrap;flex:none}header{padding-top:12px}}
 body.ordering tr.item{cursor:default}
 #orderMsg{color:var(--bad);font-size:13px}
 .mv{display:inline-flex;gap:4px;margin-right:10px;vertical-align:middle}
@@ -107,17 +111,15 @@ aside a,td a{color:var(--info);text-decoration:none}
 <body>
 <div id="prog"><i></i></div>
 <header>
-  <h1>What's Out of Date<span id="last"></span></h1>
+  <h1><span id="pageTitle">Dashboard</span><span id="last"></span></h1>
   <div class="spacer"></div>
   <div id="progLabel"><span id="progText"></span><span class="track"><i></i></span></div>
-  <button id="checkBtn" class="primary">Check now</button>
-  <a class="hbtn" href="settings">Settings</a>
-  <button id="logoutBtn" hidden>Sign out</button>
 </header>
 <main>
   <div id="banner"></div>
   <div class="tiles" id="tiles"></div>
   <div class="bar">
+    <div class="chips">
     <button class="filter on" data-f="all">All</button>
     <button class="filter" data-f="attention">Needs attention</button>
     <button class="filter" data-f="outdated">Updates</button>
@@ -125,8 +127,8 @@ aside a,td a{color:var(--info);text-decoration:none}
     <button class="filter" data-f="maintenance">Maintenance mode</button>
     <button class="filter" data-f="error">Unreachable</button>
     <button class="filter" data-f="components">Components</button>
+    </div>
     <div class="spacer"></div>
-    <button id="orderBtn" class="adminonly" title="Change the order of groups and items">Edit order</button>
     <input type="search" id="search" placeholder="Filter by name">
   </div>
   <div id="orderBar">
@@ -142,6 +144,7 @@ aside a,td a{color:var(--info);text-decoration:none}
   </table>
 </main>
 <aside id="panel"></aside>
+<script src="menu.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -235,7 +238,7 @@ function render() {
   const s = state.summary;
   $("#last").textContent = s.last_check ? "last full check " + new Date(s.last_check).toLocaleString() : "no check has run yet";
   showProgress();
-  $("#checkBtn").disabled = !!s.progress?.running;
+  woodMenu.busy(s.progress?.running);
   $("#banner").innerHTML = s.config_error ? `<div class="banner">config.yaml problem, still using the last good version: ${esc(s.config_error)}</div>` : "";
   const tile = (n, label, cls) => `<div class="tile ${n ? cls : ""}"><b>${n ?? 0}</b><small>${label}</small></div>`;
   $("#tiles").innerHTML = tile(s.total, "tracked", "") + tile(s.outdated, "updates available", "info")
@@ -396,9 +399,10 @@ function setOrdering(on) {
   }
   $("#orderMsg").textContent = "";
   document.body.classList.toggle("ordering", on);
+  $("#pageTitle").textContent = on ? "Reorder dashboard" : FILTER_NAMES[filter];
+  on ? woodMenu.active("settings", "order") : woodMenu.active("filter", filter);
   render();
 }
-$("#orderBtn").onclick = () => setOrdering(true);
 $("#orderCancel").onclick = () => setOrdering(false);
 $("#orderSave").onclick = async () => {
   $("#orderSave").disabled = true; $("#orderMsg").textContent = "";
@@ -409,18 +413,34 @@ $("#orderSave").onclick = async () => {
   } catch (e) { $("#orderMsg").textContent = e.message; }
   $("#orderSave").disabled = false;
 };
-document.querySelectorAll(".filter").forEach(b => b.onclick = () => { filter = b.dataset.f; document.querySelectorAll(".filter").forEach(x => x.classList.toggle("on", x === b)); render(); });
+// The filters are entries under Dashboard in the menu; on a phone they are also a row of buttons above the list.
+const FILTER_NAMES = {all: "Dashboard", attention: "Needs attention", outdated: "Updates", cve: "CVEs", maintenance: "Maintenance mode", error: "Unreachable", components: "Components"};
+function setFilter(f) {
+  if (!(f in FILTER_NAMES)) return;
+  if (order) setOrdering(false);
+  filter = f;
+  document.querySelectorAll(".filter").forEach(x => x.classList.toggle("on", x.dataset.f === f));
+  $("#pageTitle").textContent = FILTER_NAMES[f];
+  woodMenu.active("filter", f);
+  render();
+}
+document.querySelectorAll(".filter").forEach(b => b.onclick = () => setFilter(b.dataset.f));
+window.woodMenuHandler = (kind, key) => {
+  if (kind === "filter") { setFilter(key); window.scrollTo(0, 0); return true; }
+  if (kind === "settings" && key === "order") { setOrdering(true); window.scrollTo(0, 0); return true; }
+  if (kind === "check") { api("api/check", {method: "POST"}).then(startFast); return true; }
+  return false;
+};
 $("#search").oninput = render;
 // A check starts in the background a moment after the request returns, so poll quickly for a few
 // seconds even if the first answer still says "idle".
 function startFast() { fastUntil = Date.now() + 8000; pollFast = true; load(); }
-$("#checkBtn").onclick = async () => { await api("api/check", {method: "POST"}); startFast(); };
-api("api/me").then(r => r.json()).then(me => {
-  document.body.classList.toggle("viewer", me.role !== "admin");
-  if (me.login) { $("#logoutBtn").hidden = false; $("#logoutBtn").onclick = async () => { await api("api/logout", {method: "POST"}); location.href = "login"; }; }
-}).catch(() => {});
 document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#panel").classList.remove("open"); openId = null; setHash(null); } });
-load();
+// A menu entry on another page arrives here as ?f=<filter> or ?order=1; act on it, then tidy the address.
+const asked = new URLSearchParams(location.search);
+setFilter(asked.get("f") in FILTER_NAMES ? asked.get("f") : "all");
+if (asked.has("f") || asked.has("order")) history.replaceState(null, "", location.pathname + location.hash);
+load().then(() => { if (asked.get("order") === "1" && !document.body.classList.contains("viewer")) setOrdering(true); });
 // Refresh every second while a check runs, every 30 seconds otherwise.
 let lastLoad = Date.now(), loading = false;
 setInterval(async () => {

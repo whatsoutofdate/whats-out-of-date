@@ -425,3 +425,15 @@ def test_a_stale_or_wrong_order_is_refused_and_the_file_is_untouched(web, tmp_pa
     assert c.put("/api/config/order", headers=H, json={"groups": [{"group": "A", "items": []}, {"group": "A", "items": []}]}).status_code == 400
     assert (tmp_path / "config" / "config.yaml").read_text() == ORDER_CONFIG
     assert client().put("/api/config/order", headers=H, json={"groups": []}).status_code == 401
+
+
+def test_both_pages_load_the_shared_menu_which_needs_a_login(web):
+    main, client, password = web()
+    assert client().get("/menu.js").status_code == 401
+    c = client()
+    assert c.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    r = c.get("/menu.js")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
+    assert "Reorder dashboard" in r.text
+    for url in ("/", "/settings"):
+        assert '<script src="menu.js"></script>' in c.get(url).text

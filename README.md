@@ -337,7 +337,7 @@ settings:
     - Media
 ```
 
-You do not have to write this by hand. On the dashboard, an admin can press **Edit order**, move groups and
+You do not have to write this by hand. An admin can open **Settings > Reorder dashboard** in the menu, move groups and
 items up and down with the arrows, and press **Save order**. Nothing is written until Save, and Save rewrites
 only the `groups:` block in `config.yaml`: every other line and comment stays as it was.
 

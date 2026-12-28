@@ -11,8 +11,11 @@ this file says so when they do.
   of running `pfSense-upgrade -c` on the firewall, so the account no longer needs to be in the admins group
   and its key can be locked to `cat /etc/version`. New `pfsense-plus` preset for pfSense Plus. See "pfSense,
   step by step" in the README.
-- **Edit order on the dashboard**: an admin can move groups and items up and down and save the result, which
-  rewrites only `settings.groups` in `config.yaml`.
+- **Left-hand menu**: the dashboard and settings share one menu that stays in place while the page scrolls.
+  The filters sit under Dashboard, the settings pages under Settings, and on a phone the menu opens from a
+  bar at the top.
+- **Reorder the dashboard**: under Settings > Reorder dashboard an admin can move groups and items up and down
+  and save the result, which rewrites only `settings.groups` in `config.yaml`.
 - **Group order**: `settings.groups` lists the groups in the order to show them, and a group can list its
   items in order too (`- Network: [pfSense, Pi-hole]`). A group is now always kept together on the dashboard,
   even when its items are spread over several files.

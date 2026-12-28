@@ -130,6 +130,12 @@ def index():
     return _page("index.html")
 
 
+@app.get("/menu.js")
+def menu_script():
+    """The left-hand menu the dashboard and settings pages share."""
+    return FileResponse(os.path.join(HERE, "static", "menu.js"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/login")
 def login_page():
     return _page("login.html")
