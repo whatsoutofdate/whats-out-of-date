@@ -1,5 +1,6 @@
 """The check cycle: detect -> latest -> status -> CVEs -> events -> notifications."""
 import copy
+import json
 import logging
 import os
 import sqlite3
@@ -9,7 +10,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import configfiles, notify, sources, transport, validate, vuln
+from . import configfiles, notify, sources, sshkeys, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -478,6 +479,91 @@ class Engine:
         except Exception as e:
             self.db.update_item(iid, cve_source=label, cve_error=short(e))
 
+    # ------------------------------------------------------------ the SSH key and the hosts that accept it
+    def ssh_seen(self) -> dict:
+        """What each "user@host" accepted at its last successful login; see sources.SSHPool."""
+        try:
+            data = json.loads(self.db.meta_get("ssh_seen") or "{}")
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            return {}
+
+    def ssh_targets(self) -> dict:
+        """Every "user@host" the configuration logs in to over SSH, with the names of the items read there."""
+        hosts = self.ssh_cfg.get("hosts") or {}
+        out = {}
+        for it in self.items:
+            latest = it.get("latest")
+            specs = [it.get("detect"), it.get("origin")] + (latest if isinstance(latest, list) else [latest])
+            for spec in specs:
+                if not isinstance(spec, dict) or not spec.get("host") or spec.get("type") not in (None, "ssh", "docker"):
+                    continue
+                host = str(spec["host"])
+                try:
+                    user = sources._ssh_user(spec).get("user")
+                except ValueError:
+                    user = None
+                login = user or (hosts.get(host) or {}).get("user") or self.ssh_cfg.get("user") or "wood"
+                names = out.setdefault(f"{login}@{host}", {"host": host, "user": login, "items": [], "ids": []})
+                top = it.get("parent") or it["id"]
+                if top not in names["ids"]:
+                    names["ids"].append(top)
+                    names["items"].append(str((self.item_cfg(top) or it)["name"]))
+        return out
+
+    def ssh_status(self) -> dict:
+        """The key in use, the replaced key if one is still kept, and for each host which of them it accepts."""
+        legacy = sources.KEY_FILE
+        current, old = sshkeys.current_path(self.ssh_cfg, legacy), sshkeys.old_path(self.ssh_cfg, legacy)
+        out = {"key": "", "kind": "", "fingerprint": "", "error": "", "old": None, "kinds": sshkeys.KINDS,
+               "retry_minutes": sshkeys.RETRY_SECONDS // 60}
+        try:
+            info = sshkeys.describe(current)
+            out.update(key=info["public"], kind=info["kind"], fingerprint=info["fingerprint"])
+        except ValueError as e:
+            out["error"] = str(e)
+        old_print = sshkeys.fingerprint(old) if os.path.exists(old) else ""
+        if old_print:
+            out["old"] = {"fingerprint": old_print, "kind": sshkeys.describe(old)["kind"]}
+        seen, own = self.ssh_seen(), self.ssh_cfg.get("hosts") or {}
+        hosts = []
+        for who, target in self.ssh_targets().items():
+            last = seen.get(who) or {}
+            if (own.get(target["host"]) or {}).get("key_file"):
+                state = "own"                      # this host has a key of its own in the configuration
+            elif not last.get("fingerprint"):
+                state = "unknown"                  # no successful login recorded yet
+            elif last["fingerprint"] == out["fingerprint"]:
+                state = "current"
+            elif old_print and last["fingerprint"] == old_print:
+                state = "old"
+            else:
+                state = "unknown"                  # last seen with a key that is no longer here
+            hosts.append({"host": target["host"], "user": target["user"], "items": target["items"], "ids": target["ids"],
+                          "state": state, "server": last.get("server", ""), "kex": last.get("kex", ""),
+                          "seen": last.get("at") or 0})
+        out["hosts"] = sorted(hosts, key=lambda h: (h["host"], h["user"]))
+        return out
+
+    def retire_old_key(self) -> bool:
+        """Delete the replaced key once every host the configuration logs in to has accepted the new one.
+        A host that has not answered since the replacement counts as not done, so the old key stays."""
+        legacy = sources.KEY_FILE
+        if not os.path.exists(sshkeys.old_path(self.ssh_cfg, legacy)):
+            return False
+        waiting = [h for h in self.ssh_status()["hosts"] if h["state"] in ("old", "unknown")]
+        if waiting:
+            return False
+        sshkeys.remove_old(self.ssh_cfg, legacy)
+        log.warning("ssh: every host accepts the new key, so the replaced key has been deleted")
+        return True
+
+    def old_key_items(self) -> set:
+        """Ids of the items read from a host that still only accepts the replaced key."""
+        if not os.path.exists(sshkeys.old_path(self.ssh_cfg, sources.KEY_FILE)):
+            return set()
+        return {i for h in self.ssh_status()["hosts"] if h["state"] == "old" for i in h["ids"]}
+
     # ------------------------------------------------------------ cycles
     def check(self, only=None, force_cve=False):
         """Check everything, or one item id. Returns False if a run is already going."""
@@ -487,7 +573,8 @@ class Engine:
             self.load_config()
             todo = [i for i in self.items if only in (None, i["id"], i.get("parent"))]  # an item brings its components
             self.progress = {"running": True, "done": 0, "total": len(todo), "item": "", "only": only or ""}
-            ctx = sources.Ctx(self.settings, self.ssh_cfg, self.data_dir)
+            seen = self.ssh_seen()
+            ctx = sources.Ctx(self.settings, self.ssh_cfg, self.data_dir, seen)
             kev_feed = vuln.load_kev(self.data_dir)
             bucket = []
             for item in todo:
@@ -499,6 +586,8 @@ class Engine:
                     self.db.update_item(item["id"], detect_error=short(e), checked_at=now_iso())
                 self.progress["done"] += 1
             ctx.close()
+            self.db.meta_set("ssh_seen", json.dumps(seen))
+            self.retire_old_key()
             if only is None:
                 self.db.meta_set("last_check", now_iso())
             self._push(bucket)
@@ -650,6 +739,7 @@ class Engine:
             d["fixable"] += c["fixed_in_latest"] == 1
         last = {h["item_id"]: h for h in self.db.q(
             "SELECT h.* FROM history h JOIN (SELECT item_id, MAX(id) m FROM history GROUP BY item_id) x ON h.id=x.m")}
+        on_old = self.old_key_items()
         for r in rows:
             r["cve"] = counts.get(r["id"], dict(zero))
             r["stale_ignores"] = self.stale_ignores(r, present.get(r["id"], ()))
@@ -658,6 +748,7 @@ class Engine:
             r["installed_release_date"] = h.get("release_date", "")
             r["installed_seen"] = "" if h.get("baseline") else h.get("seen_at", "")
             r["manual_entry"] = ((self.item_cfg(r["id"]) or {}).get("detect") or {}).get("type", "manual") == "manual"
+            r["old_key"] = (r["parent"] or r["id"]) in on_old
         return rows
 
     def detail(self, item_id):
@@ -693,6 +784,7 @@ class Engine:
             "eol": sum(i["eol"] for i in items),
             "maintenance": sum(i["support"] == "maintenance" for i in everything),   # mostly components
             "errors": sum(bool(i["detect_error"]) for i in items),
+            "old_key": sum(bool(i.get("old_key")) for i in items),
             "components": len(parts),
             "components_at_risk": sum(bool(i["cve"]["total"] or i["eol"]) for i in parts),
             "last_check": self.db.meta_get("last_check"),

@@ -295,7 +295,7 @@ function render() {
       <td>${mover}<b>${esc(title)}</b>${relies}${i.detect_error ? `<div class="err">${esc(i.detect_error)}</div>` : ""}</td>
       <td data-label="Installed"><div class="ver">${esc(i.current) || "&ndash;"}</div><div class="sub">${installedAge}</div></td>
       <td data-label="Latest">${latestCell}${i.latest_error ? `<div class="err">${esc(i.latest_error)}</div>` : ""}</td>
-      <td>${statusPill(i)}</td>
+      <td>${statusPill(i)}${i.old_key && !i.parent ? ` <span class="pill warn" title="This host still only accepts the SSH key that was replaced. Put the new public key on it: see Settings > Configuration.">Old SSH key</span>` : ""}</td>
       <td>${cvePill(i)}</td>
       <td class="hide-s"><span class="sub">${i.installed_seen ? day(i.installed_seen) + " · " + ago(i.installed_seen) : "since first seen"}</span></td></tr>`;
   }
@@ -341,6 +341,7 @@ async function openPanel(id, quiet) {
       ${d.cycle ? `<div>Branch</div><div>${esc(d.cycle)}${!d.eol_date ? "" : d.support_note ? ` · upstream support ended ${esc(d.eol_date)}` : ` · security support ${d.eol ? "ended" : "until"} ${esc(d.eol_date)}`}</div>` : ""}
       ${maint(d) ? `<div>Support</div><div><span style="color:var(--maint);font-weight:600">Maintenance mode</span> · security fixes ${d.support_until ? "until " + esc(d.support_until) : "only"}${d.support_note ? `<div class="sub">${esc(d.support_note)}</div>` : ""}</div>` : ""}
       <div>Checked</div><div>${d.checked_at ? new Date(d.checked_at).toLocaleString() : "never"}</div>
+      ${d.old_key ? `<div>SSH key</div><div><span style="color:var(--warn);font-weight:600">Old SSH key</span> · this host still only accepts the key that was replaced. It keeps working, but put the new public key on it; the list is under Settings &gt; Configuration.</div>` : ""}
       ${d.detect_error ? `<div>Detection</div><div class="err">${esc(d.detect_error)}</div>` : ""}
       ${d.latest_error ? `<div>Upstream</div><div class="err">${esc(d.latest_error)}</div>` : ""}
     </div>

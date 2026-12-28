@@ -608,3 +608,149 @@ def test_generated_passwords_are_fresh_uncached_and_accepted(web):
     # and it is a usable secret value
     assert admin.put("/api/secrets/SOME_PASSWORD", headers=H, json={"value": b}).status_code == 200
     assert b not in admin.get("/api/secrets").text
+
+
+# ---------------------------------------------------------------- the SSH key: create, replace, retire
+def _ssh_engine(tmp_path, monkeypatch, extra=""):
+    """An engine with two items read over SSH from two hosts, and the key folder inside tmp_path."""
+    from app import sources
+    from app.engine import Engine
+    monkeypatch.setattr(sources, "KEY_FILE", str(tmp_path / "ssh" / "id_ed25519"))
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("""
+ssh:
+  user: wood
+items:
+  - name: Router OS
+    detect: {type: ssh, host: router.test, command: "cat /etc/version", user: reader}
+  - name: File server OS
+    detect: {type: ssh, host: files.test, command: "wood-probe os"}
+""" + extra)
+    return Engine(str(cfg), str(tmp_path / "data"))
+
+
+def test_ssh_key_is_created_once_and_replaced_keeping_the_old_one(tmp_path, monkeypatch):
+    from app import sources, sshkeys
+    legacy = str(tmp_path / "ssh" / "id_ed25519")
+    with pytest.raises(ValueError):
+        sshkeys.replace({}, legacy, "ed25519")                 # nothing to replace yet
+    with pytest.raises(ValueError):
+        sshkeys.create({}, legacy, "dsa")                      # not a kind WOOD makes
+    path = sshkeys.create({}, legacy, "ed25519")
+    assert path.endswith("key") and sshkeys.current_path({}, legacy) == path
+    first = sshkeys.describe(path)
+    assert first["public"].startswith("ssh-ed25519 ") and first["fingerprint"].startswith("SHA256:")
+    with pytest.raises(ValueError):
+        sshkeys.create({}, legacy, "ed25519")                  # never over an existing key
+    sshkeys.replace({}, legacy, "ed25519")
+    assert sshkeys.fingerprint(sshkeys.old_path({}, legacy)) == first["fingerprint"]     # the old key is kept as it was
+    assert sshkeys.fingerprint(path) not in ("", first["fingerprint"])
+    with pytest.raises(ValueError):
+        sshkeys.replace({}, legacy, "ed25519")                 # one replacement at a time
+    assert sshkeys.remove_old({}, legacy) and not sshkeys.remove_old({}, legacy)
+    monkeypatch.setattr(sources, "KEY_FILE", legacy)
+    assert sources.public_key() == sshkeys.describe(path)["public"]
+
+
+def test_a_key_made_by_hand_is_replaced_in_place(tmp_path):
+    from app import sshkeys
+    legacy = tmp_path / "ssh" / "id_ed25519"
+    legacy.parent.mkdir()
+    public = _write_key(legacy)
+    (tmp_path / "ssh" / "id_ed25519.pub").write_text(public)
+    assert sshkeys.current_path({}, str(legacy)) == str(legacy)
+    sshkeys.replace({}, str(legacy), "ed25519")
+    assert not legacy.exists() and not (tmp_path / "ssh" / "id_ed25519.pub").exists()
+    assert sshkeys.describe(sshkeys.old_path({}, str(legacy)))["public"].split()[1] == public.split()[1]
+    assert sshkeys.current_path({}, str(legacy)) == str(tmp_path / "ssh" / "key")
+
+
+def test_old_key_is_tried_second_marked_on_items_and_retired(tmp_path, monkeypatch):
+    import json
+    import paramiko
+    from app import sources, sshkeys
+    e = _ssh_engine(tmp_path, monkeypatch)
+    legacy = sources.KEY_FILE
+    sshkeys.create(e.ssh_cfg, legacy, "ed25519")
+    old_print = sshkeys.fingerprint(sshkeys.current_path(e.ssh_cfg, legacy))
+    sshkeys.replace(e.ssh_cfg, legacy, "ed25519")
+    new, old = sshkeys.current_path(e.ssh_cfg, legacy), sshkeys.old_path(e.ssh_cfg, legacy)
+    accepts = {"router.test": {new, old}, "files.test": {old}}     # the file server has not been given the new key
+    tried = []
+
+    class FakeClient:
+        def load_host_keys(self, f): pass
+        def set_missing_host_key_policy(self, p): pass
+        def close(self): pass
+        def get_transport(self): return None
+        def connect(self, address, username=None, key_filename=None, **kw):
+            tried.append((address, username, key_filename))
+            if key_filename not in accepts[address]:
+                raise paramiko.AuthenticationException("Authentication failed.")
+    monkeypatch.setattr(paramiko, "SSHClient", FakeClient)
+
+    seen = {}
+    pool = sources.SSHPool(e.ssh_cfg, str(tmp_path), seen)
+    pool._client("router.test", "reader")
+    pool._client("files.test")
+    assert tried == [("router.test", "reader", new), ("files.test", "wood", new), ("files.test", "wood", old)]
+    assert seen["wood@files.test"]["fingerprint"] == old_print
+
+    tried.clear()                                   # a host known to need the old key is not offered the new one each time
+    sources.SSHPool(e.ssh_cfg, str(tmp_path), seen)._client("files.test")
+    assert tried == [("files.test", "wood", old)]
+
+    e.db.meta_set("ssh_seen", json.dumps(seen))
+    status = e.ssh_status()
+    assert {h["host"]: h["state"] for h in status["hosts"]} == {"router.test": "current", "files.test": "old"}
+    assert status["old"]["fingerprint"] == old_print
+    rows = {r["name"]: r["old_key"] for r in e.list_items()}
+    assert rows == {"Router OS": False, "File server OS": True}
+    assert e.summary()["old_key"] == 1
+    assert not e.retire_old_key() and os.path.exists(old)          # still needed
+
+    accepts["files.test"].add(new)                  # the user puts the new key on the file server
+    seen["wood@files.test"]["offered"] = 0          # ...and the retry time has passed
+    tried.clear()
+    sources.SSHPool(e.ssh_cfg, str(tmp_path), seen)._client("files.test")
+    assert tried == [("files.test", "wood", new)]
+    e.db.meta_set("ssh_seen", json.dumps(seen))
+    assert e.retire_old_key() and not os.path.exists(old)
+    assert not any(r["old_key"] for r in e.list_items())
+
+
+def test_old_key_stays_while_a_host_has_not_answered(tmp_path, monkeypatch):
+    from app import sources, sshkeys
+    e = _ssh_engine(tmp_path, monkeypatch)
+    sshkeys.create(e.ssh_cfg, sources.KEY_FILE, "ed25519")
+    sshkeys.replace(e.ssh_cfg, sources.KEY_FILE, "ed25519")
+    assert {h["state"] for h in e.ssh_status()["hosts"]} == {"unknown"}
+    assert not e.retire_old_key()
+    assert os.path.exists(sshkeys.old_path(e.ssh_cfg, sources.KEY_FILE))
+    assert not any(r["old_key"] for r in e.list_items())           # not marked until it is known to be on the old key
+
+
+def test_ssh_key_endpoints(web, tmp_path, monkeypatch):
+    from app import sources
+    monkeypatch.setattr(sources, "KEY_FILE", str(tmp_path / "ssh" / "id_ed25519"))
+    main, client, password = web()
+    c = client()
+    assert c.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    r = c.get("/api/config/ssh", headers=H).json()
+    assert r["key"] == "" and r["old"] is None and "ed25519" in r["kinds"]
+    assert c.post("/api/config/ssh/key", json={"kind": "ed25519", "replace": True}, headers=H).status_code == 409
+    r = c.post("/api/config/ssh/key", json={"kind": "ed25519"}, headers=H).json()
+    first = r["fingerprint"]
+    assert r["key"].startswith("ssh-ed25519 ") and c.get("/api/config/ssh-key", headers=H).json()["key"] == r["key"]
+    assert c.post("/api/config/ssh/key", json={"kind": "ed25519"}, headers=H).status_code == 409    # replace not asked for
+    r = c.post("/api/config/ssh/key", json={"kind": "ed25519", "replace": True}, headers=H).json()
+    assert r["old"]["fingerprint"] == first and r["fingerprint"] != first
+    assert c.delete("/api/config/ssh/old-key", headers=H).json()["old"] is None
+    assert c.delete("/api/config/ssh/old-key", headers=H).status_code == 404
+    assert client().post("/api/config/ssh/key", json={"kind": "ed25519"}, headers=H).status_code == 401
+    assert "PRIVATE" not in c.get("/api/config/ssh", headers=H).text
+    viewer = client()                                              # a viewer may not make or replace the key
+    assert c.post("/api/users", headers=H, json={"name": "vera", "role": "viewer", "password": "a-long-test-password"}).status_code in (200, 201)
+    assert viewer.post("/api/login", headers=H, json={"user": "vera", "password": "a-long-test-password"}).status_code == 200
+    assert viewer.post("/api/config/ssh/key", json={"kind": "ed25519", "replace": True}, headers=H).status_code == 403
+    assert viewer.get("/api/config/ssh", headers=H).status_code == 403

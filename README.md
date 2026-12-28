@@ -25,7 +25,6 @@ RAW=https://raw.githubusercontent.com/whatsoutofdate/whats-out-of-date/main
 curl -fsSLO $RAW/docker-compose.yml
 curl -fsSL $RAW/.env.example -o .env
 curl -fsSL $RAW/config/config.example.yaml -o config/config.yaml
-ssh-keygen -t ed25519 -N "" -C wood -f config/ssh/id_ed25519   # only needed for items read over SSH
 nano .env                                           # time zone; tokens can go here or on the settings page
 nano config/config.yaml                             # your items and notification targets
 docker compose up -d
@@ -125,8 +124,8 @@ tokens, so give the admin role, and admin API keys, only to people and tools you
 ## Read-only SSH user
 
 Items detected over SSH log in as `wood` with the key in `config/ssh/`. Its public half, the line to put
-on each host, is shown with a Copy button under **Settings > Configuration**; the same line is in the file
-`config/ssh/id_ed25519.pub`. Host keys are pinned on first
+on each host, is shown with a Copy button under **Settings > Configuration**, where the key is also
+created and replaced (see [The SSH key](#the-ssh-key)). Host keys are pinned on first
 contact in `data/known_hosts`; a changed key is refused until you delete that host's line.
 
 | Host | Setup | Notes |
@@ -581,6 +580,34 @@ python -m pytest
 
 The tests cover config loading and validation, presets, where component commands run, Docker image detection,
 the notification channels, the login, roles, API keys and the settings page. None of them need a network or a real host.
+
+## The SSH key
+
+Items read over SSH log in with one key. Create it under **Settings > Configuration > SSH public key**; the
+card shows the public line to put on each host. The private half is saved in `config/ssh/` and is never
+shown. The install scripts in `host-scripts/` expect that public line in a file named `id_ed25519.pub`:
+paste the line from the card into a file of that name. A key made earlier with `ssh-keygen` as
+`config/ssh/id_ed25519` keeps working and needs no change.
+
+**Replacing the key** does not interrupt anything:
+
+1. Press **Replace this key**. A new key is made. The old one is kept beside it and still works.
+2. Put the new public line on each host, the same way as the first time.
+3. Each host is tried with the new key first and the old key second. The card lists every host and which
+   key it accepts, and the dashboard marks the items on a host that still needs the old key with
+   **Old SSH key**.
+4. When no host needs the old key any more, WOOD deletes it at the end of a check.
+
+A host that has not answered since the replacement counts as still needing the old key, so a host that is
+switched off does not lose access. A host known to need the old key is offered the new one every 30
+minutes, not at every check, because each refused key is a failed login in that host's log. **Check the
+hosts now** offers it at once. **Delete the old key now** ends the overlap early; hosts without the new key
+then stop being readable until they get it.
+
+The card also shows each host's SSH server version and the key exchange the last connection used.
+`mlkem768x25519-sha256` is the post-quantum hybrid, used with OpenSSH 10.0 or later.
+
+A host with its own `key_file` under `ssh.hosts` is left out of a replacement.
 
 ## Roadmap
 

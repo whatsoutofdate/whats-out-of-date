@@ -3,11 +3,12 @@ import hashlib
 import os
 import re
 import threading
+import time
 
 import requests
 import urllib3
 
-from . import transport
+from . import sshkeys, transport
 from .presets import OS_PRODUCTS
 from .util import jpath, to_date, vnorm, vtuple
 
@@ -21,9 +22,9 @@ KEY_FILE = "/config/ssh/id_ed25519"   # the private key; ssh.key_file in the con
 class Ctx:
     """Per-run state: settings, cached upstream responses, open SSH sessions."""
 
-    def __init__(self, settings: dict, ssh_cfg: dict, data_dir: str):
+    def __init__(self, settings: dict, ssh_cfg: dict, data_dir: str, ssh_seen: dict = None):
         self.settings = settings
-        self.ssh = SSHPool(ssh_cfg, data_dir)
+        self.ssh = SSHPool(ssh_cfg, data_dir, ssh_seen)
         self.cache = {}
 
     def get_json(self, url, headers=None):
@@ -42,9 +43,12 @@ class SSHPool:
     """Key-based SSH, one session per host per run. Host keys are pinned on first
     contact in <data>/known_hosts; a changed key is refused until that line is removed."""
 
-    def __init__(self, cfg: dict, data_dir: str):
+    def __init__(self, cfg: dict, data_dir: str, seen: dict = None):
         self.cfg = cfg or {}
         self.known = os.path.join(data_dir, "known_hosts")
+        # what each "user@host" accepted last time: which key, and what the connection negotiated.
+        # The caller keeps it between runs; see Engine.check.
+        self.seen = seen if seen is not None else {}
         self.clients = {}
         self.lock = threading.Lock()
 
@@ -65,9 +69,8 @@ class SSHPool:
         if (host, user) in self.clients:
             return self.clients[(host, user)]
         spec = self._spec(host)
-        key_file = spec.get("key_file", KEY_FILE)
-        if not os.path.exists(key_file):
-            raise RuntimeError(f"SSH key {key_file} not found")
+        login = user or spec.get("user", "wood")
+        keys = self._keys(host, f"{login}@{host}")
         open(self.known, "a").close()
         known = self.known
 
@@ -76,14 +79,60 @@ class SSHPool:
                 client.get_host_keys().add(hostname, key.get_name(), key)
                 client.save_host_keys(known)
 
-        c = paramiko.SSHClient()
-        c.load_host_keys(known)
-        c.set_missing_host_key_policy(PinFirst())
-        c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=user or spec.get("user", "wood"),
-                  key_filename=key_file, timeout=10, banner_timeout=15, auth_timeout=15,
-                  allow_agent=False, look_for_keys=False)
-        self.clients[(host, user)] = c
-        return c
+        refused = None
+        for n, key_file in enumerate(keys):
+            c = paramiko.SSHClient()
+            c.load_host_keys(known)
+            c.set_missing_host_key_policy(PinFirst())
+            try:
+                c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=login,
+                          key_filename=key_file, timeout=10, banner_timeout=15, auth_timeout=15,
+                          allow_agent=False, look_for_keys=False)
+            except paramiko.AuthenticationException as e:
+                c.close()
+                refused = e
+                if n == 0 and len(keys) > 1:     # the new key was refused: note when, so it is not offered every time
+                    self.seen.setdefault(f"{login}@{host}", {})["offered"] = time.time()
+                continue
+            self._note(f"{login}@{host}", host, login, key_file, c)
+            self.clients[(host, user)] = c
+            return c
+        raise refused
+
+    def _keys(self, host, who: str) -> list:
+        """The private keys to offer this host, in order. Normally the current key; while a replaced key
+        is still kept, that one as well, so a host that has not been given the new key keeps working.
+        Every refused key is a failed login in the host's log, and a few of those get an address blocked
+        (sshguard, fail2ban), so a host known to need the old key is offered the new one only now and then."""
+        spec = self._spec(host)
+        own = (self.cfg.get("hosts") or {}).get(host, {}).get("key_file")
+        if own:                                   # a host with a key of its own is not part of a replacement
+            if not os.path.exists(own):
+                raise RuntimeError(f"SSH key {own} not found")
+            return [own]
+        current, old = sshkeys.current_path(self.cfg, KEY_FILE), sshkeys.old_path(self.cfg, KEY_FILE)
+        if not os.path.exists(current):
+            raise RuntimeError(f"SSH key {current} not found. Create one under Settings > Configuration")
+        if not os.path.exists(old):
+            return [current]
+        last = self.seen.get(who) or {}
+        on_old = last.get("fingerprint") and last.get("fingerprint") == sshkeys.fingerprint(old)
+        if on_old and time.time() - float(last.get("offered") or 0) < sshkeys.RETRY_SECONDS:
+            return [old]
+        return [current, old]
+
+    def _note(self, who: str, host, login, key_file: str, client):
+        """Remember which key this host accepted and what the connection negotiated."""
+        entry = {"host": str(host), "user": login, "fingerprint": sshkeys.fingerprint(key_file),
+                 "offered": (self.seen.get(who) or {}).get("offered", 0), "at": time.time()}
+        try:
+            t = client.get_transport()
+            entry["server"] = str(getattr(t, "remote_version", "") or "")
+            entry["kex"] = str(getattr(getattr(t, "kex_engine", None), "name", "") or "")
+            entry["host_key"] = str(getattr(t, "host_key_type", "") or "")
+        except Exception:
+            pass
+        self.seen[who] = entry
 
     def run(self, host, command, timeout=30, user=None) -> str:
         """`user` is the account one item asks for; without it the host's or the general ssh.user applies."""
@@ -116,16 +165,7 @@ def _ssh_user(spec: dict) -> dict:
 def public_key(key_file: str = "") -> str:
     """The public half of the SSH key, as the one line that goes into authorized_keys on a host.
     Worked out from the private key itself, so it is always the key that is really used."""
-    import paramiko
-
-    key_file = key_file or KEY_FILE
-    if not os.path.exists(key_file):
-        raise ValueError(f"there is no SSH key yet: {key_file} does not exist")
-    try:
-        key = paramiko.PKey.from_path(key_file)
-    except Exception as e:
-        raise ValueError(f"{key_file} could not be read as an SSH key ({e})") from None
-    return f"{key.get_name()} {key.get_base64()} wood"
+    return sshkeys.describe(key_file or sshkeys.current_path({}, KEY_FILE))["public"]
 
 
 def _pick(spec, text, loader):

@@ -15,9 +15,10 @@ Roughly in this order.
    choices are in `data/users/<name>.yaml`, as `groups:` and `hidden:`, with room for `theme:`.
 2. **Generated passwords** (done). Wherever a password is typed in, WOOD offers a generated one, which you
    can replace with your own.
-3. **SSH key made and replaced by WOOD.** Create the key on first use instead of with `ssh-keygen`, and
-   replace it later without losing access: the old and new key both work until every host has the new
-   one, and the page shows which hosts still need it. WOOD does not push keys to hosts itself.
+3. **SSH key made and replaced by WOOD.** Done: the key is created on the settings page, and replacing it
+   keeps the old key working until every host accepts the new one. WOOD does not push keys to hosts
+   itself. Still to do: the install scripts expect the public key in a file named `id_ed25519.pub`, a
+   name that assumes a kind of key.
 4. **Themes.**
 5. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button are the first parts of this.

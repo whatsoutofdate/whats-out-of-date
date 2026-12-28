@@ -121,9 +121,17 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     <h2>SSH public key</h2>
     <p>Hosts that are read over SSH need this line in their list of allowed keys. It is the public half of the key, so it is safe to copy and paste; the private half never leaves this server. The setup steps in the README say where it goes on each kind of host.</p>
     <textarea id="sshKey" class="mono" readonly rows="3" spellcheck="false" style="width:100%;resize:vertical" aria-label="SSH public key"></textarea>
+    <div class="sub" id="sshPrint" style="margin-top:4px"></div>
     <div class="row mid" style="margin-top:10px">
       <button id="sshCopy">Copy</button>
+      <select id="sshKind" aria-label="Kind of key" style="width:auto"></select>
+      <button id="sshNew"></button>
       <div class="msg" id="sshMsg" role="status" style="margin:0"></div>
+    </div>
+    <div id="sshOld" class="banner" style="display:none;border-color:var(--warn);color:var(--text)"></div>
+    <div id="sshHostsBox" style="display:none;margin-top:14px">
+      <label>Hosts read over SSH</label>
+      <table><thead><tr><th>Host</th><th>Key it accepts</th><th>SSH server</th><th>Key exchange</th><th>Items</th></tr></thead><tbody id="sshHosts"></tbody></table>
     </div>
   </div>
 </section>
@@ -282,10 +290,60 @@ function paint() {
 }
 function syncScroll() { $("#paint").scrollTop = $("#editor").scrollTop; $("#paint").scrollLeft = $("#editor").scrollLeft; }
 $("#editor").addEventListener("scroll", syncScroll);
+const KEY_STATE = {
+  current: ["ok", "Current key"], old: ["warn", "Old key only"],
+  unknown: ["mute", "Not seen yet"], own: ["mute", "Its own key"],
+};
+let sshHasKey = false;
+function showSsh(d) {
+  sshHasKey = !!d.key;
+  $("#sshKey").value = d.key || "";
+  $("#sshCopy").disabled = !d.key;
+  $("#sshPrint").textContent = d.key ? `${d.kind} · ${d.fingerprint}` : "";
+  $("#sshKind").innerHTML = Object.entries(d.kinds).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
+  $("#sshNew").textContent = d.key ? "Replace this key" : "Create the key";
+  $("#sshNew").disabled = !!d.old;
+  $("#sshNew").title = d.old ? "The key replaced last time is still in use. Finish that first." : "";
+  if (d.error && !/no SSH key yet/.test(d.error)) say("#sshMsg", d.error, "bad");
+  const waiting = d.hosts.filter(h => h.state === "old" || h.state === "unknown");
+  const box = $("#sshOld");
+  box.style.display = d.old ? "" : "none";
+  if (d.old) {
+    box.innerHTML = `<b>The key was replaced, and the old one still works.</b> ${waiting.length
+      ? `${waiting.length} host${waiting.length === 1 ? " has" : "s have"} not accepted the new key yet. Put the line above on each of them; the old key is deleted by itself when none are left.`
+      : "Every host accepts the new key; the old one is deleted at the next check."}
+      A host on the old key is offered the new one again every ${d.retry_minutes} minutes.
+      <div class="row mid" style="margin-top:8px"><button id="sshRetry">Check the hosts now</button><button id="sshDrop" class="danger">Delete the old key now</button></div>
+      <div class="sub" style="margin-top:6px">Old key: ${esc(d.old.kind)} · ${esc(d.old.fingerprint)}</div>`;
+    $("#sshRetry").onclick = async () => {
+      try { await api("api/config/ssh/retry", "POST"); say("#sshMsg", "Checking. Reload this page in a minute or two.", "ok"); }
+      catch (e) { say("#sshMsg", e.message, "bad"); }
+    };
+    $("#sshDrop").onclick = async () => {
+      const lose = waiting.length ? ` ${waiting.length} host${waiting.length === 1 ? "" : "s"} that still need it will stop being readable until given the new key.` : "";
+      if (!confirm("Delete the old SSH key now?" + lose + " This cannot be undone.")) return;
+      try { showSsh(await api("api/config/ssh/old-key", "DELETE")); say("#sshMsg", "The old key is deleted.", "ok"); }
+      catch (e) { say("#sshMsg", e.message, "bad"); }
+    };
+  }
+  $("#sshHostsBox").style.display = d.hosts.length ? "" : "none";
+  $("#sshHosts").innerHTML = d.hosts.map(h => {
+    const [cls, text] = KEY_STATE[h.state] || KEY_STATE.unknown;
+    return `<tr><td>${esc(h.user)}@${esc(h.host)}</td><td><span class="pill ${cls}">${text}</span></td>
+      <td>${esc(h.server.replace(/^SSH-2\.0-/, "")) || "–"}</td><td>${esc(h.kex) || "–"}</td><td>${esc(h.items.join(", "))}</td></tr>`;
+  }).join("");
+}
 async function loadSshKey() {
-  try { $("#sshKey").value = (await api("api/config/ssh-key")).key; $("#sshCopy").disabled = false; }
+  try { showSsh(await api("api/config/ssh")); }
   catch (e) { $("#sshKey").value = ""; $("#sshCopy").disabled = true; say("#sshMsg", e.message, "bad"); }
 }
+$("#sshNew").onclick = async () => {
+  if (sshHasKey && !confirm("Make a new SSH key?\n\nThe current key is kept and goes on working, so nothing stops. Each host then needs the new public key; the dashboard marks the items still on the old one, and the old key is deleted when none are left.")) return;
+  try {
+    showSsh(await api("api/config/ssh/key", "POST", {kind: $("#sshKind").value, replace: sshHasKey}));
+    say("#sshMsg", "Done. This is the new public key.", "ok");
+  } catch (e) { say("#sshMsg", e.message, "bad"); }
+};
 $("#sshCopy").onclick = async () => {
   const box = $("#sshKey");
   box.select();

@@ -1,6 +1,7 @@
 """HTTP API + dashboard."""
 import logging
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from . import auth as authmod
-from . import configfiles, notify, sources, validate, vuln
+from . import configfiles, notify, sources, sshkeys, validate, vuln
 from .auth import Auth
 from .engine import Engine, short
 from .util import env_names
@@ -340,9 +341,55 @@ def config_file(name: str):
 def ssh_public_key():
     """The public key to put on hosts that are read over SSH. The private key never leaves the server."""
     try:
-        return {"key": sources.public_key(engine.ssh_cfg.get("key_file") or "")}
+        return {"key": sshkeys.describe(sshkeys.current_path(engine.ssh_cfg, sources.KEY_FILE))["public"]}
     except ValueError as e:
         raise HTTPException(404, str(e))
+
+
+@app.get("/api/config/ssh")
+def ssh_status():
+    """The SSH key in use, a replaced key that is still kept, and which of them each host accepts."""
+    return JSONResponse(engine.ssh_status(), headers={"Cache-Control": "no-store"})
+
+
+class NewKeyPair(BaseModel):
+    kind: str = "ed25519"
+    replace: bool = False      # must be set to replace a key that exists; the old one is kept and still works
+
+
+@app.post("/api/config/ssh/key")
+def ssh_new_key(body: NewKeyPair):
+    """Make the SSH key, or replace it. A replaced key is kept as the old key until every host has
+    accepted the new one, so nothing stops working in between."""
+    try:
+        if body.replace:
+            sshkeys.replace(engine.ssh_cfg, sources.KEY_FILE, body.kind)
+        else:
+            sshkeys.create(engine.ssh_cfg, sources.KEY_FILE, body.kind)
+    except ValueError as e:
+        raise _bad(e, 409)
+    return engine.ssh_status()
+
+
+@app.delete("/api/config/ssh/old-key")
+def ssh_remove_old():
+    """Delete the replaced key now. Any host that has not been given the new key stops being readable."""
+    if not sshkeys.remove_old(engine.ssh_cfg, sources.KEY_FILE):
+        raise HTTPException(404, "There is no old key.")
+    return engine.ssh_status()
+
+
+@app.post("/api/config/ssh/retry")
+def ssh_retry(bg: BackgroundTasks):
+    """Offer the new key to every host again at the next check, and start one."""
+    seen = engine.ssh_seen()
+    for entry in seen.values():
+        entry["offered"] = 0
+    engine.db.meta_set("ssh_seen", json.dumps(seen))
+    if engine.progress["running"]:
+        return {"started": False}
+    bg.add_task(engine.check)
+    return {"started": True}
 
 
 class GroupOrder(BaseModel):

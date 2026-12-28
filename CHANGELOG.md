@@ -5,6 +5,11 @@ this file says so when they do.
 
 ## Unreleased
 
+- **The SSH key is made and replaced in WOOD**: Settings > Configuration creates the key, so `ssh-keygen`
+  is no longer part of the install. "Replace this key" makes a new key and keeps the old one working. The
+  card lists each host and the key it accepts, the dashboard marks items on a host that still needs the old
+  key with "Old SSH key", and the old key is deleted when no host needs it. A key made by hand keeps
+  working. The card also shows each host's SSH server version and key exchange.
 - **Generate a password**: Settings > Secrets and Change password each have a Generate button. It fills the
   field and shows the password until you leave the page, so it can be copied to the other system or to a
   password manager. New users already got a generated password when the field was left empty.
