@@ -593,6 +593,34 @@ python -m pytest
 The tests cover config loading and validation, presets, where component commands run, Docker image detection,
 the notification channels, the login, roles, API keys and the settings page. None of them need a network or a real host.
 
+## Setting up a host from the server
+
+A host can fetch everything it needs from your own What's Out of Date server, so it does not need the
+internet or a copy of this repository. **Settings > Configuration > SSH public key** shows the two lines to
+run as root on the host, already filled in with your server's address:
+
+```sh
+curl -f -sS -O http://192.168.0.10:8099/install/wood-setup.sh
+sh wood-setup.sh http://192.168.0.10:8099
+```
+
+`wood-setup.sh` downloads the server's public key and the install files into `/root/wood-setup`, then runs
+`install-proxmox-node.sh` on a Proxmox node, or `install-linux-host.sh` on Debian, Ubuntu, Mint, Fedora and
+their relatives. On anything else it stops without changing anything. It asks which user name to use: press
+Enter for `wood`, or type a name such as `wood-dev` for a second copy. A name given after the address skips
+the question. Like the install scripts it is one command per line with a comment above each, and the card
+has a link to read it first.
+
+Good to know:
+
+- **The files under `/install/` need no login**, so that `curl` on a host can fetch them. They are the
+  scripts from this repository and the server's public key, which is made to be given out. Nothing else is
+  served there, and the rest of the server still needs a login.
+- **The host trusts your server at that moment.** The script runs as root, so use an address only you
+  control. Over plain `http://` someone on the same network could alter the download; if your server has an
+  `https://` address, use that one.
+- **A server installed from a release before this one** has no `/install/` files until it is updated.
+
 ## The SSH key
 
 Items read over SSH log in with one key. Create it under **Settings > Configuration > SSH public key**; the

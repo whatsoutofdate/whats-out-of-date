@@ -516,7 +516,7 @@ class Engine:
         legacy = sources.KEY_FILE
         current, old = sshkeys.current_path(self.ssh_cfg, legacy), sshkeys.old_path(self.ssh_cfg, legacy)
         out = {"key": "", "kind": "", "fingerprint": "", "error": "", "old": None, "kinds": sshkeys.KINDS,
-               "retry_minutes": sshkeys.RETRY_SECONDS // 60}
+               "retry_minutes": sshkeys.RETRY_SECONDS // 60, "user": str(self.ssh_cfg.get("user") or "wood")}
         try:
             info = sshkeys.describe(current)
             out.update(key=info["public"], kind=info["kind"], fingerprint=info["fingerprint"])

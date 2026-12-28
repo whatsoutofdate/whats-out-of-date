@@ -754,3 +754,23 @@ def test_ssh_key_endpoints(web, tmp_path, monkeypatch):
     assert viewer.post("/api/login", headers=H, json={"user": "vera", "password": "a-long-test-password"}).status_code == 200
     assert viewer.post("/api/config/ssh/key", json={"kind": "ed25519", "replace": True}, headers=H).status_code == 403
     assert viewer.get("/api/config/ssh", headers=H).status_code == 403
+
+
+def test_install_files_need_no_login_and_are_a_fixed_list(web, tmp_path, monkeypatch):
+    from app import sources
+    monkeypatch.setattr(sources, "KEY_FILE", str(tmp_path / "ssh" / "id_ed25519"))
+    main, client, password = web()
+    c = client()                                                   # never signed in
+    r = c.get("/install/wood-setup.sh")
+    assert r.status_code == 200 and r.text.startswith("#!/bin/sh") and r.headers["content-type"].startswith("text/plain")
+    for name in main.INSTALL_FILES:
+        assert c.get(f"/install/{name}").status_code == 200
+    for name in ("config.yaml", "..%2Fapp%2Fmain.py", "id_ed25519", "wood-setup.sh.bak", "key"):
+        assert c.get(f"/install/{name}").status_code == 404
+    assert c.post("/install/wood-setup.sh").status_code in (401, 405)
+    assert c.get("/install/key.pub").status_code == 404           # no key yet
+    (tmp_path / "ssh").mkdir()
+    public = _write_key(tmp_path / "ssh" / "id_ed25519")
+    r = c.get("/install/key.pub")
+    assert r.text == public + " wood\n" and "PRIVATE" not in r.text
+    assert c.get("/api/config/ssh").status_code == 401             # the rest still needs a login

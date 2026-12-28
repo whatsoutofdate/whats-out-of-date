@@ -2,7 +2,7 @@
 # Sets up a plain Linux or Docker host so What's Out of Date can read version numbers from it.
 # For a Proxmox node, use install-proxmox-node.sh instead.
 #
-# Written for Debian and Ubuntu. Run it as root, on the host you want checked.
+# Written for Debian and Ubuntu, and also works on Fedora. Run it as root, on the host you want checked.
 #
 # Before you run it, put these four files together in one folder on that host:
 #   install-linux-host.sh   this script
@@ -88,7 +88,7 @@ fi
 
 # Stop if sudo is not installed. This script does not install software for you.
 if ! command -v sudo >/dev/null 2>&1; then
-    echo "sudo is not installed. Install it first:  apt install sudo"
+    echo "sudo is not installed. Install it first. On Debian or Ubuntu:  apt install sudo"
     exit 1
 fi
 

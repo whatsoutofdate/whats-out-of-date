@@ -5,6 +5,11 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Set up a host from the server**: the SSH card shows two lines to run on a host. They fetch a small
+  script, `wood-setup.sh`, from your own server; it downloads the public key and install files from there,
+  picks the Proxmox or the Linux install script, asks for the user name, and runs it. The host needs to
+  reach only your server. The files are served without a login under `/install/`: the repository's host
+  scripts and the server's public key, nothing else. The Linux install script is now also tested on Fedora.
 - **Install scripts take a user name**: `sh install-linux-host.sh wood-dev` (and the Proxmox one) sets up a
   separate user with its own key, for a second copy of What's Out of Date on the same hosts. Without a name
   they behave as before. `uninstall.sh` takes the same name and keeps the shared scripts while another user

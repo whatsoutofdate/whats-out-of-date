@@ -95,7 +95,7 @@ async def gate(request: Request, call_next):
     """Every request passes here: who is it, and may they do this?"""
     path, method = request.url.path, request.method
     request.state.who = None
-    if path in OPEN_PATHS or method == "OPTIONS":
+    if path in OPEN_PATHS or method == "OPTIONS" or (method == "GET" and path.startswith("/install/")):
         return await call_next(request)
     status, who = auth.identify(request.headers.get("authorization", ""), request.headers.get("x-api-key", ""),
                                 request.cookies.get(authmod.COOKIE, ""), _client(request))
@@ -344,6 +344,30 @@ def ssh_public_key():
         return {"key": sshkeys.describe(sshkeys.current_path(engine.ssh_cfg, sources.KEY_FILE))["public"]}
     except ValueError as e:
         raise HTTPException(404, str(e))
+
+
+# The files a host needs to set itself up, handed out without a login so that `curl` on the host can
+# fetch them. Each is public anyway: the scripts are the ones in the project's repository, and a public
+# key is made to be given out. The names are a fixed list; nothing a caller sends picks a path.
+INSTALL_FILES = ("wood-setup.sh", "install-linux-host.sh", "install-proxmox-node.sh", "uninstall.sh",
+                 "wood-gate", "wood-probe", "wood-host-probe")
+INSTALL_DIR = os.path.join(os.path.dirname(HERE), "host-scripts")
+
+
+@app.get("/install/{name}")
+def install_file(name: str):
+    if name == "key.pub":
+        try:
+            key = sshkeys.describe(sshkeys.current_path(engine.ssh_cfg, sources.KEY_FILE))["public"]
+        except ValueError:
+            raise HTTPException(404, "This server has no SSH key yet. Create one under Settings > Configuration.")
+        return Response(key + "\n", media_type="text/plain", headers={"Cache-Control": "no-store"})
+    if name not in INSTALL_FILES:
+        raise HTTPException(404, "No such file.")
+    path = os.path.join(INSTALL_DIR, name)
+    if not os.path.isfile(path):
+        raise HTTPException(404, "This copy of What's Out of Date was built without the host scripts.")
+    return FileResponse(path, media_type="text/plain", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/config/ssh")

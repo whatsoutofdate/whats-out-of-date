@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "host-scripts"
-INSTALLERS = ["install-linux-host.sh", "install-proxmox-node.sh", "uninstall.sh"]
+INSTALLERS = ["install-linux-host.sh", "install-proxmox-node.sh", "uninstall.sh", "wood-setup.sh"]
 KEY_PATTERN = "(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?"
 
 
@@ -111,3 +111,31 @@ def test_which_user_names_the_scripts_accept(name, accepted):
     done = subprocess.run([shutil.which("sh"), "-c", 'user=$WOOD_TEST_NAME\n' + USER_CHECK + 'echo "$name_allowed"'],
                           env={**os.environ, "WOOD_TEST_NAME": name}, capture_output=True, text=True, timeout=30)
     assert done.stdout.strip() == ("yes" if accepted else "no")
+
+
+def test_the_setup_script_fetches_only_files_the_server_hands_out():
+    from app import main
+    text = (SCRIPTS / "wood-setup.sh").read_text(encoding="utf-8")
+    fetched = re.findall(r'curl -f -sS -o (\S+) "\$server/install/(\S+)"', text)
+    downloads = [line for _, line in commands("wood-setup.sh") if line.lstrip().startswith("curl ")]
+    assert len(fetched) == len(downloads) == 7                      # every download has this one form
+    for saved, name in fetched:
+        assert name in main.INSTALL_FILES + ("key.pub",)
+        assert saved == ("id_ed25519.pub" if name == "key.pub" else name)
+    for name in main.INSTALL_FILES:
+        assert (SCRIPTS / name).is_file()
+    assert 'sh install-proxmox-node.sh "$user"\n' in text and 'sh install-linux-host.sh "$user"\n' in text
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize("address, accepted", [
+    ("http://192.168.0.10:8099", True), ("https://wood.example.org", True), ("http://host/wood", True),
+    ("ftp://host", False), ("http://", False), ("http://host;id", False), ("http://host $(id)", False),
+    ("http://host`id`", False), ("http://host?x=1", False), ("host:8099", False), ("http://host\nx", False),
+])
+def test_which_server_addresses_the_setup_script_accepts(address, accepted):
+    text = (SCRIPTS / "wood-setup.sh").read_text(encoding="utf-8")
+    line = re.search(r"^if ! (expr \"\$server\" : .*) >/dev/null; then$", text, re.M).group(1)
+    done = subprocess.run([shutil.which("sh"), "-c", 'server=$WOOD_TEST_ADDRESS\n' + line],
+                          env={**os.environ, "WOOD_TEST_ADDRESS": address}, capture_output=True, text=True, timeout=30)
+    assert (done.returncode == 0) is accepted

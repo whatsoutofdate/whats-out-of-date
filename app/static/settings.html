@@ -129,6 +129,12 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
       <div class="msg" id="sshMsg" role="status" style="margin:0"></div>
     </div>
     <div id="sshOld" class="banner" style="display:none;border-color:var(--warn);color:var(--text)"></div>
+    <div id="sshSetup" style="display:none;margin-top:14px">
+      <label>Set up a host</label>
+      <p class="sub" style="margin:2px 0 6px">Run these two lines as root on the host you want checked. The first downloads a small script from this server; the second runs it. It fetches this key and the install files from here, picks the right install script for a Proxmox node or a Linux host, and runs it. The host only needs to reach this server.</p>
+      <textarea id="sshSetupCmd" class="mono" readonly rows="2" spellcheck="false" style="width:100%;resize:vertical" aria-label="Commands to set up a host"></textarea>
+      <div class="row mid" style="margin-top:8px"><button id="sshSetupCopy">Copy</button><a id="sshSetupRead" target="_blank" rel="noopener">Read the script first</a></div>
+    </div>
     <div id="sshHostsBox" style="display:none;margin-top:14px">
       <label>Hosts read over SSH</label>
       <table><thead><tr><th>Host</th><th>Key it accepts</th><th>SSH server</th><th>Key exchange</th><th>Items</th></tr></thead><tbody id="sshHosts"></tbody></table>
@@ -326,6 +332,11 @@ function showSsh(d) {
       catch (e) { say("#sshMsg", e.message, "bad"); }
     };
   }
+  const base = new URL(".", location.href).href.replace(/\/$/, "");
+  const own = /^wood-[a-z0-9][a-z0-9-]{0,26}$/.test(d.user) ? " " + d.user : "";
+  $("#sshSetup").style.display = d.key ? "" : "none";
+  $("#sshSetupCmd").value = `curl -f -sS -O ${base}/install/wood-setup.sh\nsh wood-setup.sh ${base}${own}`;
+  $("#sshSetupRead").href = "install/wood-setup.sh";
   $("#sshHostsBox").style.display = d.hosts.length ? "" : "none";
   $("#sshHosts").innerHTML = d.hosts.map(h => {
     const [cls, text] = KEY_STATE[h.state] || KEY_STATE.unknown;
@@ -337,6 +348,12 @@ async function loadSshKey() {
   try { showSsh(await api("api/config/ssh")); }
   catch (e) { $("#sshKey").value = ""; $("#sshCopy").disabled = true; say("#sshMsg", e.message, "bad"); }
 }
+$("#sshSetupCopy").onclick = async () => {
+  const box = $("#sshSetupCmd");
+  box.select();
+  try { await navigator.clipboard.writeText(box.value); say("#sshMsg", "Copied.", "ok"); }
+  catch (e) { say("#sshMsg", "Select the lines and copy them by hand: this browser blocked the Copy button.", "bad"); }
+};
 $("#sshNew").onclick = async () => {
   if (sshHasKey && !confirm("Make a new SSH key?\n\nThe current key is kept and goes on working, so nothing stops. Each host then needs the new public key; the dashboard marks the items still on the old one, and the old key is deleted when none are left.")) return;
   try {

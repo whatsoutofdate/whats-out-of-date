@@ -4,6 +4,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY presets ./presets
+# The host install scripts, which the app hands out under /install/ so a host can fetch them from here.
+COPY host-scripts ./host-scripts
 # The commit and release the image was built from, so the app can track itself (the `self` preset). CI passes it.
 ARG WOOD_COMMIT=""
 ARG WOOD_VERSION=""
