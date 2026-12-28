@@ -3,7 +3,7 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.3.0
 
 - **Blue Iris**: new `blueiris` preset and detect type. The installed version is read from Blue Iris's own
   web server with a limited Blue Iris user, no Home Assistant needed. See "Blue Iris, step by step" in the README.
