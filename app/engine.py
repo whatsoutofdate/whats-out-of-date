@@ -51,7 +51,7 @@ class Engine:
         # config.yaml's own items, in file name order.
         listed = (raw.get("items") or []) + env_subst(configfiles.load_item_files(os.path.join(folder, "items")), secrets)
         presets = load_presets(os.path.join(folder, "presets"))
-        items, parents = [], []
+        blocks, parents = [], []      # a block is one item followed by its components
         for it in listed:
             preset = it.get("preset")
             if preset and preset not in presets:
@@ -65,10 +65,18 @@ class Engine:
             cve = merged.get("cve") or []
             merged["cve"] = [{"nvd": cve}] if isinstance(cve, str) else [cve] if isinstance(cve, dict) else cve
             merged["id"] = it.get("id") or slug(str(it["name"]))
-            items.append(merged)
             parents.append(merged)
-            items.extend(self._children(merged, raw.get("ssh") or {}))
+            blocks.append([merged] + self._children(merged, raw.get("ssh") or {}))
         validate.report(validate.check_items(parents) + validate.check_settings(raw.get("settings") or {}))
+        # Keep each group together whichever file its items came from. settings.groups names the groups
+        # in the order to show them; a group it does not name follows, in the order it first appears.
+        order = [str(g) for g in (raw.get("settings") or {}).get("groups") or []]
+        for block in blocks:
+            group = str(block[0].get("group", "Other"))
+            if group not in order:
+                order.append(group)
+        blocks.sort(key=lambda block: order.index(str(block[0].get("group", "Other"))))   # stable: order within a group is kept
+        items = [it for block in blocks for it in block]
         for pos, merged in enumerate(items):
             merged["position"] = pos
         return raw.get("settings") or {}, raw.get("ssh") or {}, items

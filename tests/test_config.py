@@ -170,3 +170,60 @@ def test_config_yaml_needs_no_items_of_its_own(load):
 def test_mistakes_in_an_item_file_name_the_file_or_the_item(load, text, message):
     e = load("items:\n  - {name: First, preset: manual}\n", items={"x.yaml": text})
     assert message in e.config_error
+
+
+def _order(e):
+    return [(it.get("group", "Other"), it["name"]) for it in e.items if not it.get("parent")]
+
+
+def test_groups_stay_together_across_files_in_first_seen_order(load):
+    e = load("""
+        items:
+          - {name: Router, group: Network, preset: manual}
+          - {name: Plex, group: Media, preset: manual}
+    """, items={"extra.yaml": """
+        - {name: Switch, group: Network, preset: manual}
+        - {name: Odd one, preset: manual}
+        - {name: Jellyfin, group: Media, preset: manual}
+    """})
+    assert e.config_error == ""
+    assert _order(e) == [("Network", "Router"), ("Network", "Switch"), ("Media", "Plex"), ("Media", "Jellyfin"), ("Other", "Odd one")]
+    assert [it["position"] for it in e.items] == list(range(len(e.items)))
+
+
+def test_settings_groups_sets_the_order_and_new_groups_go_last(load):
+    e = load("""
+        settings:
+          groups: [Media, Empty, Network]
+        items:
+          - {name: Router, group: Network, preset: manual}
+          - {name: NAS, group: Hosts, preset: manual}
+          - {name: Plex, group: Media, preset: manual}
+          - {name: Switch, group: Network, preset: manual}
+    """)
+    assert e.config_error == ""
+    assert _order(e) == [("Media", "Plex"), ("Network", "Router"), ("Network", "Switch"), ("Hosts", "NAS")]
+
+
+def test_components_move_with_their_item(load):
+    e = load("""
+        settings:
+          groups: [B, A]
+        items:
+          - {name: First, group: A, preset: manual, host: h, container: c, components: [python]}
+          - {name: Second, group: B, preset: manual}
+    """)
+    assert e.config_error == ""
+    assert [it["name"] for it in e.items][0] == "Second"
+    names = [it["id"] for it in e.items]
+    assert names.index("first--python") == names.index("first") + 1
+
+
+def test_settings_groups_must_be_a_list(load):
+    e = load("""
+        settings:
+          groups: Network
+        items:
+          - {name: Router, group: Network, preset: manual}
+    """)
+    assert "settings.groups must be a list" in e.config_error

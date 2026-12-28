@@ -5,6 +5,7 @@ settings:
   check_interval_hours: 6          # versions; the container also checks ~1 min after it starts
   cve_interval_hours: 24           # CVE re-lookup for an unchanged version
   base_url: http://wood.lan:8099        # used for links in notifications
+  # groups: [Network, Hosts, Media]   # optional: the order groups are shown in; others follow as first seen
   github_token: ${GITHUB_TOKEN}    # optional; without it GitHub allows 60 requests/hour
   nvd_api_key: ${NVD_API_KEY}      # optional but free; without it each CVE lookup waits ~6 s
   notify:

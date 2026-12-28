@@ -92,6 +92,9 @@ def check_settings(settings: dict) -> list:
         value = settings.get(key)
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
             out.append(f"settings.{key} must be a number greater than 0")
+    groups = settings.get("groups")
+    if groups is not None and (not isinstance(groups, list) or not all(isinstance(g, (str, int, float)) and not isinstance(g, bool) for g in groups)):
+        out.append("settings.groups must be a list of group names, e.g. [Network, Hosts, Media]")
     notify = settings.get("notify") or {}
     if not isinstance(notify, dict):
         return out + ["settings.notify must be a mapping of channels"]

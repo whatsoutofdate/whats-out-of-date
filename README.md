@@ -316,7 +316,17 @@ A long `items:` list can be split up. Every `*.yaml` file in an `items` folder n
   container: jellyfin
 ```
 
-Items from `config.yaml` come first, then each file's in file name order. `settings:` and `ssh:` stay in
+Items from `config.yaml` come first, then each file's in file name order. On the dashboard every group is
+kept together, whichever files its items are in, and groups appear in the order they are first met. To choose
+that order yourself, list the groups in `config.yaml`:
+
+```yaml
+settings:
+  groups: [Network, Hosts, Home, Media]
+```
+
+A group that is not in the list follows the listed ones, and the order of items inside a group is the order
+they were read in. `settings:` and `ssh:` stay in
 `config.yaml`, which no longer needs an `items:` list of its own. Presets and `${NAME}` secrets work in these
 files as they do in `config.yaml`, and they can be created and edited under **Settings > Configuration**.
 
