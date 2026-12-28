@@ -79,6 +79,20 @@ class SSHPool:
                 client.get_host_keys().add(hostname, key.get_name(), key)
                 client.save_host_keys(known)
 
+        class Noting(paramiko.Transport):
+            """The library forgets which key exchange was agreed once it is done, so note it as it is chosen."""
+            kex_used = ""
+
+            @property
+            def kex_engine(self):
+                return self.__dict__.get("kex_engine")
+
+            @kex_engine.setter
+            def kex_engine(self, engine):
+                self.__dict__["kex_engine"] = engine
+                if engine is not None:
+                    self.kex_used = str(getattr(engine, "name", "") or type(engine).__name__)
+
         refused = None
         for n, key_file in enumerate(keys):
             c = paramiko.SSHClient()
@@ -87,7 +101,7 @@ class SSHPool:
             try:
                 c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=login,
                           key_filename=key_file, timeout=10, banner_timeout=15, auth_timeout=15,
-                          allow_agent=False, look_for_keys=False)
+                          allow_agent=False, look_for_keys=False, transport_factory=Noting)
             except paramiko.AuthenticationException as e:
                 c.close()
                 refused = e
@@ -128,7 +142,7 @@ class SSHPool:
         try:
             t = client.get_transport()
             entry["server"] = str(getattr(t, "remote_version", "") or "")
-            entry["kex"] = str(getattr(getattr(t, "kex_engine", None), "name", "") or "")
+            entry["kex"] = str(getattr(t, "kex_used", "") or "")
             entry["host_key"] = str(getattr(t, "host_key_type", "") or "")
         except Exception:
             pass

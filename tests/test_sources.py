@@ -247,3 +247,35 @@ def test_pfsense_preset_passes_the_items_user(load):
     assert e.config_error == ""
     users = {it["name"]: it["detect"]["user"] for it in e.items}
     assert users == {"Firewall": "wood", "Other": "{user}"}
+
+
+def test_the_agreed_key_exchange_is_noted(tmp_path, monkeypatch):
+    """paramiko clears kex_engine when the exchange is done; the pool's transport keeps its name."""
+    import paramiko
+    from app import sources, sshkeys
+    monkeypatch.setattr(sources, "KEY_FILE", str(tmp_path / "ssh" / "id_ed25519"))
+    key = sshkeys.create({}, sources.KEY_FILE, "ed25519")
+    made = []
+
+    class FakeTransport:
+        remote_version, host_key_type = "SSH-2.0-OpenSSH_10.0", "ssh-ed25519"
+
+    class FakeClient:
+        def load_host_keys(self, f): pass
+        def set_missing_host_key_policy(self, p): pass
+        def get_transport(self): return self.t
+        def connect(self, address, transport_factory=None, **kw):
+            assert issubclass(transport_factory, paramiko.Transport)
+            t = transport_factory.__new__(transport_factory)        # no socket: only the property is under test
+            t.kex_engine = type("Kex", (), {"name": "mlkem768x25519-sha256"})()
+            t.kex_engine = None                                     # what paramiko does after the exchange
+            t.remote_version = "SSH-2.0-OpenSSH_10.0"
+            self.t = t
+            made.append(t)
+    monkeypatch.setattr(paramiko, "SSHClient", FakeClient)
+    seen = {}
+    sources.SSHPool({}, str(tmp_path), seen)._client("box.test")
+    assert made[0].kex_engine is None
+    assert seen["wood@box.test"]["kex"] == "mlkem768x25519-sha256"
+    assert seen["wood@box.test"]["server"] == "SSH-2.0-OpenSSH_10.0"
+    assert seen["wood@box.test"]["fingerprint"] == sshkeys.fingerprint(key)
