@@ -161,6 +161,18 @@ It is written to be read first: one command per line, each with a comment saying
 `sudo`, which Proxmox does not come with (`apt install sudo`), and it installs no software itself.
 `host-scripts/uninstall.sh` removes everything it added, including the `wood` user.
 
+**A second copy of What's Out of Date**, such as a test copy, should have its own key and its own user on
+each host, so that replacing one copy's key can never lock the other out. Both install scripts take the
+user's name as an optional word, which must be `wood-` followed by a name:
+
+```sh
+sh install-proxmox-node.sh wood-dev
+```
+
+That creates `wood-dev` with its own login file and sudo rule and leaves the `wood` user as it is. Then tell
+that copy which user to log in as: `user: wood-dev` under `ssh:`, or on one host's line under `ssh.hosts`.
+`sh uninstall.sh wood-dev` removes that user only; the two scripts stay while another user needs them.
+
 ## Linux and Docker hosts: the same locked-down command
 
 A plain Linux or Docker host can be locked down the same way, which is the safer choice for Docker hosts:

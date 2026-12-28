@@ -5,6 +5,10 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Install scripts take a user name**: `sh install-linux-host.sh wood-dev` (and the Proxmox one) sets up a
+  separate user with its own key, for a second copy of What's Out of Date on the same hosts. Without a name
+  they behave as before. `uninstall.sh` takes the same name and keeps the shared scripts while another user
+  needs them.
 - **The SSH key is made and replaced in WOOD**: Settings > Configuration creates the key, so `ssh-keygen`
   is no longer part of the install. "Replace this key" makes a new key and keeps the old one working. The
   card lists each host and the key it accepts, the dashboard marks items on a host that still needs the old

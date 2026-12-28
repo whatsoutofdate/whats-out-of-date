@@ -1,5 +1,6 @@
 """The install scripts are meant to be read by someone who does not write shell: one plain command
 per line, a comment above every step, and the same paths the probe scripts and the README use."""
+import os
 import re
 import shutil
 import subprocess
@@ -10,6 +11,20 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parent.parent / "host-scripts"
 INSTALLERS = ["install-linux-host.sh", "install-proxmox-node.sh", "uninstall.sh"]
 KEY_PATTERN = "(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?"
+
+
+USER_CHECK = """name_allowed=no
+
+# Allow the name "wood".
+if [ "$user" = "wood" ]; then
+    name_allowed=yes
+fi
+
+# Allow "wood-" followed by 1 to 27 small letters, digits or dashes, the first not a dash.
+if expr "$user" : 'wood-[a-z0-9][a-z0-9-]\\{0,26\\}$' >/dev/null; then
+    name_allowed=yes
+fi
+"""
 
 
 def commands(name):
@@ -50,12 +65,15 @@ def test_the_installers_use_the_paths_the_gate_and_the_readme_use():
     for name in INSTALLERS[:2]:
         text = (SCRIPTS / name).read_text(encoding="utf-8")
         assert "/usr/local/sbin/wood-probe\n" in text and "wood-gate /usr/local/bin/wood-gate\n" in text
-        assert 'echo "wood ALL=(root) NOPASSWD: /usr/local/sbin/wood-probe" > /etc/sudoers.d/wood.new' in text
-        assert 'echo "command=\\"/usr/local/bin/wood-gate\\",restrict $key" > /home/wood/.ssh/authorized_keys' in text
+        assert 'echo "$user ALL=(root) NOPASSWD: /usr/local/sbin/wood-probe" > "/etc/sudoers.d/$user.new"' in text
+        assert 'echo "command=\\"/usr/local/bin/wood-gate\\",restrict $key" > "/home/$user/.ssh/authorized_keys"' in text
+        assert "user=${1:-wood}\n" in text and USER_CHECK in text
         assert f'grep -q -x -E "{KEY_PATTERN}" id_ed25519.pub' in text
     removed = (SCRIPTS / "uninstall.sh").read_text(encoding="utf-8")
-    for path in ("/etc/sudoers.d/wood", "/usr/local/sbin/wood-probe", "/usr/local/bin/wood-gate"):
+    for path in ('"/etc/sudoers.d/$user"', "/usr/local/sbin/wood-probe", "/usr/local/bin/wood-gate"):
         assert f"rm -f {path}\n" in removed
+    assert "user=${1:-wood}\n" in removed and USER_CHECK in removed
+    assert 'userdel --remove "$user"\n' in removed
 
 
 @pytest.mark.parametrize("key, accepted", [
@@ -78,3 +96,18 @@ def test_what_counts_as_a_public_key(key, accepted):
 @pytest.mark.parametrize("name", INSTALLERS)
 def test_the_scripts_parse(name):
     assert subprocess.run([shutil.which("sh"), "-n", str(SCRIPTS / name)], capture_output=True, timeout=30).returncode == 0
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize("name, accepted", [
+    ("wood", True), ("wood-dev", True), ("wood-test-2", True), ("wood-" + "a" * 27, True),
+    ("root", False), ("sean", False), ("woody", False), ("wood-", False), ("wood--x", False), ("wood-Dev", False),
+    ("wood dev", False), ("wood-dev;id", False), ("wood-$(id)", False), ("../wood", False), ("wood-" + "a" * 28, False),
+    ("-wood", False), ("wood\nroot", False), ("wood-a\nroot", False), ("", False),
+])
+def test_which_user_names_the_scripts_accept(name, accepted):
+    """Runs only the scripts' own name check, with the name passed as a value and never as shell text."""
+    # through the environment: on Windows an argument with a line break in it does not arrive whole
+    done = subprocess.run([shutil.which("sh"), "-c", 'user=$WOOD_TEST_NAME\n' + USER_CHECK + 'echo "$name_allowed"'],
+                          env={**os.environ, "WOOD_TEST_NAME": name}, capture_output=True, text=True, timeout=30)
+    assert done.stdout.strip() == ("yes" if accepted else "no")

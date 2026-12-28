@@ -19,12 +19,42 @@
 #   - adds one sudo rule: the wood user may run wood-probe as root, and nothing else
 #   - lets the key log in as wood, where it can only reach wood-gate (no shell, no file copy)
 #
+# A second copy of What's Out of Date, such as a test copy, should get its own user and its
+# own key. Give the user's name after the script's name, and it is used instead of "wood":
+#
+#             sh install-linux-host.sh wood-dev
+#
+# The name must be "wood" followed by a dash and a word. The first user is left as it is.
+#
 # Every command is on its own line with a comment above it, so you can read what it does
 # before you run it. Running it a second time is safe: it puts the same things in place again.
 # uninstall.sh removes everything this script adds.
 
 # Stop at the first command that fails, and treat a misspelled variable name as a failure.
 set -eu
+
+# Take the user's name from the word typed after the script's name. Without one, it is "wood".
+user=${1:-wood}
+
+# The next three steps check the name. Start by assuming it is not allowed.
+name_allowed=no
+
+# Allow the name "wood".
+if [ "$user" = "wood" ]; then
+    name_allowed=yes
+fi
+
+# Allow "wood-" followed by 1 to 27 small letters, digits or dashes, the first not a dash.
+if expr "$user" : 'wood-[a-z0-9][a-z0-9-]\{0,26\}$' >/dev/null; then
+    name_allowed=yes
+fi
+
+# Stop for any other name. This keeps the script away from every user that is not one of
+# its own, such as root or your own login.
+if [ "$name_allowed" != "yes" ]; then
+    echo "The user name must be wood, or start with wood- as in wood-dev. Use small letters, digits and dashes."
+    exit 1
+fi
 
 # Go to the folder this script is in, so the files next to it are found by name.
 cd "$(dirname "$0")"
@@ -81,21 +111,22 @@ fi
 # Read the key into a variable, to write it into the login file further down.
 key=$(cat id_ed25519.pub)
 
-# Create the wood user, unless it already exists. It gets a home folder and no password,
+# Create the user, unless it already exists. It gets a home folder and no password,
 # so nobody can log in to it by typing one.
-if id wood >/dev/null 2>&1; then
-    echo "The wood user already exists. Using it."
+if id "$user" >/dev/null 2>&1; then
+    echo "The $user user already exists. Using it."
 else
-    useradd --create-home --home-dir /home/wood --shell /bin/sh wood
+    useradd --create-home --home-dir "/home/$user" --shell /bin/sh "$user"
 fi
 
-# Stop if the wood user's home folder is not where the rest of this script expects it.
-if [ ! -d /home/wood ]; then
-    echo "The wood user exists but has no /home/wood folder. Set this host up by hand (see the README)."
+# Stop if the user's home folder is not where the rest of this script expects it.
+if [ ! -d "/home/$user" ]; then
+    echo "The $user user exists but has no /home/$user folder. Set this host up by hand (see the README)."
     exit 1
 fi
 
 # Copy the checks script into place: owned by root, and only root can change it.
+# Every user this script makes shares this one copy, and the gate script below.
 install -o root -g root -m 755 wood-host-probe /usr/local/sbin/wood-probe
 
 # Copy the gate script into place, with the same ownership.
@@ -103,36 +134,37 @@ install -o root -g root -m 755 wood-gate /usr/local/bin/wood-gate
 
 # Write the sudo rule to a file with a dot in its name. sudo ignores such files, so a
 # mistake in it cannot lock anyone out of sudo.
-echo "wood ALL=(root) NOPASSWD: /usr/local/sbin/wood-probe" > /etc/sudoers.d/wood.new
+echo "$user ALL=(root) NOPASSWD: /usr/local/sbin/wood-probe" > "/etc/sudoers.d/$user.new"
 
 # Give it the permissions sudo's own rule files have: root may read it, nobody may change it.
-chmod 440 /etc/sudoers.d/wood.new
+chmod 440 "/etc/sudoers.d/$user.new"
 
 # Ask sudo's own checker whether the rule is written correctly. The script stops here if not.
-visudo -c -f /etc/sudoers.d/wood.new
+visudo -c -f "/etc/sudoers.d/$user.new"
 
 # The rule is valid, so give the file its real name. From now on sudo uses it.
-mv /etc/sudoers.d/wood.new /etc/sudoers.d/wood
+mv "/etc/sudoers.d/$user.new" "/etc/sudoers.d/$user"
 
-# Make the folder that holds the wood user's login keys.
-mkdir -p /home/wood/.ssh
+# Make the folder that holds the user's login keys.
+mkdir -p "/home/$user/.ssh"
 
-# Give that folder to root, so the wood user cannot change which keys may log in.
-chown root:root /home/wood/.ssh
+# Give that folder to root, so the user cannot change which keys may log in.
+chown root:root "/home/$user/.ssh"
 
 # Let everyone read the folder and only root change it. The SSH server needs to read it.
-chmod 755 /home/wood/.ssh
+chmod 755 "/home/$user/.ssh"
 
-# Write the login file with one line in it, replacing any earlier one. The line says: this
+# Write this user's login file with one line in it, replacing any earlier one. No other
+# user's login file is touched. The line says: this
 # key may log in, it always gets wood-gate instead of a shell, and "restrict" switches off
 # everything else SSH offers, such as port forwarding.
-echo "command=\"/usr/local/bin/wood-gate\",restrict $key" > /home/wood/.ssh/authorized_keys
+echo "command=\"/usr/local/bin/wood-gate\",restrict $key" > "/home/$user/.ssh/authorized_keys"
 
 # Give the login file to root as well.
-chown root:root /home/wood/.ssh/authorized_keys
+chown root:root "/home/$user/.ssh/authorized_keys"
 
 # Let everyone read the login file and only root change it.
-chmod 644 /home/wood/.ssh/authorized_keys
+chmod 644 "/home/$user/.ssh/authorized_keys"
 
 # Done. Say what to do next.
 echo ""
@@ -143,3 +175,11 @@ echo ""
 echo "    192.168.0.20: {probe: true}"
 echo ""
 echo "Then add the host and the things on it as items, as the README describes."
+
+# If the user is not the usual "wood", say how to make What's Out of Date log in with it.
+if [ "$user" != "wood" ]; then
+    echo ""
+    echo "This host was set up for the user $user."
+    echo "In config.yaml, under ssh: and hosts:, give this host's line  user: $user"
+    echo "or set  user: $user  directly under ssh: if every host uses that name."
+fi
