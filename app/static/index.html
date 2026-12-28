@@ -34,6 +34,15 @@ main{padding:10px 28px 60px;max-width:1280px}
 .tile small{color:var(--muted)}
 .tile.bad b{color:var(--bad)}.tile.warn b{color:var(--warn)}.tile.info b{color:var(--info)}.tile.ok b{color:var(--ok)}.tile.maint b{color:var(--maint)}
 .bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+#orderBar{display:none;position:sticky;top:0;z-index:5;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--info);border-radius:10px;padding:10px 14px;margin-bottom:10px}
+body.ordering #orderBar{display:flex}
+body.ordering .bar,body.ordering .tiles{display:none}
+body.ordering tr.item{cursor:default}
+#orderMsg{color:var(--bad);font-size:13px}
+.mv{display:inline-flex;gap:4px;margin-right:10px;vertical-align:middle}
+.mv button{padding:2px 9px;line-height:1.3;border-radius:6px;font-size:13px}
+.mv button:disabled{opacity:.3;cursor:default}
+body.ordering tr.item td:first-child b{display:inline-block;max-width:calc(100% - 84px);vertical-align:middle}
 .filter{border-radius:999px;padding:5px 13px}
 .filter.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 input[type=search],input[type=text]{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
@@ -117,7 +126,15 @@ aside a,td a{color:var(--info);text-decoration:none}
     <button class="filter" data-f="error">Unreachable</button>
     <button class="filter" data-f="components">Components</button>
     <div class="spacer"></div>
+    <button id="orderBtn" class="adminonly" title="Change the order of groups and items">Edit order</button>
     <input type="search" id="search" placeholder="Filter by name">
+  </div>
+  <div id="orderBar">
+    <span>Move groups and items with the arrows. Nothing is saved until you press Save.</span>
+    <div class="spacer"></div>
+    <span id="orderMsg" role="alert"></span>
+    <button id="orderSave" class="primary">Save order</button>
+    <button id="orderCancel">Cancel</button>
   </div>
   <table>
     <thead><tr><th>Service</th><th>Installed</th><th>Latest</th><th>Status</th><th>Known CVEs</th><th class="hide-s">Last changed</th></tr></thead>
@@ -129,7 +146,7 @@ aside a,td a{color:var(--info);text-decoration:none}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const link = (u, t) => /^https?:\/\//.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
-let state = {items: [], summary: {}}, filter = "all", openId = null, pollFast = false;
+let state = {items: [], summary: {}}, filter = "all", openId = null, pollFast = false, order = null;
 // #item=<id> in the address opens that item's panel, so a link can point straight at one
 try { openId = decodeURIComponent((location.hash.match(/^#item=(.+)$/) || [])[1] || "") || null; } catch (e) {}
 const setHash = id => history.replaceState(null, "", id ? "#item=" + encodeURIComponent(id) : location.pathname + location.search);
@@ -229,22 +246,33 @@ function render() {
   const byName = Object.fromEntries(state.items.map(i => [i.id, i]));
   const q = $("#search").value.toLowerCase();
   // Components view: every technology the lab relies on, grouped by what it is ("what uses PHP?")
-  const rows = filter === "components"
+  const rows = order ? order.flatMap(g => g.items.map(id => byName[id]).filter(Boolean))
+    : filter === "components"
     ? state.items.filter(i => i.parent && (!q || i.name.toLowerCase().includes(q)))
         .sort((a, b) => a.label.localeCompare(b.label) || a.name.localeCompare(b.name))
     : state.items.filter(i => !i.parent && pass(i));
+  // Edit order: up and down buttons on every group heading and item; `order` holds the unsaved layout
+  const arrows = (kind, key, first, last, name) => `<span class="mv">
+    <button data-move="${kind}" data-dir="-1" data-key="${esc(key)}" ${first ? "disabled" : ""} aria-label="Move ${esc(name)} up">&uarr;</button>
+    <button data-move="${kind}" data-dir="1" data-key="${esc(key)}" ${last ? "disabled" : ""} aria-label="Move ${esc(name)} down">&darr;</button></span>`;
   for (const i of rows) {
-    const heading = filter === "components" ? i.label : i.grp;
-    if (heading !== group) { group = heading; html += `<tr class="group"><td colspan="6">${esc(group)}</td></tr>`; }
-    const kids = filter === "components" ? [] : kidsOf(i.id);
+    const heading = filter === "components" && !order ? i.label : i.grp;
+    if (heading !== group) {
+      group = heading;
+      const at = order ? order.findIndex(g => g.group === group) : -1;
+      html += `<tr class="group"><td colspan="6">${order ? arrows("group", group, at === 0, at === order.length - 1, "group " + group) : ""}${esc(group)}</td></tr>`;
+    }
+    const mine = order ? order.find(g => g.group === i.grp).items : [];
+    const mover = order ? arrows("item", i.id, mine[0] === i.id, mine[mine.length - 1] === i.id, i.name) : "";
+    const kids = filter === "components" || order ? [] : kidsOf(i.id);
     const relies = kids.length ? `<div class="sub">relies on ` + kids.map(c =>
       `<span${risky(c) ? ' style="color:var(--bad)"' : maint(c) ? ' style="color:var(--maint)"' : ""}>${esc(c.label === "OS" || c.label === "Host OS" ? c.current || c.label : c.label + " " + c.current)}</span>`).join(", ") + `</div>` : "";
-    const title = filter === "components" ? (byName[i.parent]?.name || i.name) : i.name;
+    const title = filter === "components" && !order ? (byName[i.parent]?.name || i.name) : i.name;
     const installedAge = i.installed_release_date ? `released ${day(i.installed_release_date)}` : "";
     const latestCell = i.latest ? `<div class="ver">${esc(i.latest)}</div><div class="sub">${i.latest_date ? "released " + day(i.latest_date) + " · " + ago(i.latest_date) : ""}</div>`
       : `<span class="sub">&ndash;</span>`;
     html += `<tr class="item" data-id="${esc(i.id)}">
-      <td><b>${esc(title)}</b>${relies}${i.detect_error ? `<div class="err">${esc(i.detect_error)}</div>` : ""}</td>
+      <td>${mover}<b>${esc(title)}</b>${relies}${i.detect_error ? `<div class="err">${esc(i.detect_error)}</div>` : ""}</td>
       <td data-label="Installed"><div class="ver">${esc(i.current) || "&ndash;"}</div><div class="sub">${installedAge}</div></td>
       <td data-label="Latest">${latestCell}${i.latest_error ? `<div class="err">${esc(i.latest_error)}</div>` : ""}</td>
       <td>${statusPill(i)}</td>
@@ -337,7 +365,50 @@ async function openPanel(id, quiet) {
   };
 }
 
-$("#rows").addEventListener("click", e => { const tr = e.target.closest("tr.item"); if (tr && !e.target.closest("a")) openPanel(tr.dataset.id); });
+$("#rows").addEventListener("click", e => {
+  if (order) { const b = e.target.closest("button[data-move]"); if (b) move(b.dataset.move, b.dataset.key, +b.dataset.dir); return; }
+  const tr = e.target.closest("tr.item"); if (tr && !e.target.closest("a")) openPanel(tr.dataset.id);
+});
+
+// ---- Edit order. The layout is kept here until Save, which writes settings.groups in config.yaml.
+function move(kind, key, dir) {
+  const list = kind === "group" ? order : order.find(g => g.items.includes(key)).items;
+  const at = kind === "group" ? order.findIndex(g => g.group === key) : list.indexOf(key);
+  const to = at + dir;
+  if (at < 0 || to < 0 || to >= list.length) return;
+  [list[at], list[to]] = [list[to], list[at]];
+  render();
+  // keep the keyboard on the thing that moved, on the same arrow where that is still possible
+  const sel = `button[data-move="${kind}"][data-key="${CSS.escape(key)}"]`;
+  const again = document.querySelector(`${sel}[data-dir="${dir}"]:not(:disabled)`) || document.querySelector(`${sel}:not(:disabled)`);
+  if (again) again.focus();
+}
+function setOrdering(on) {
+  order = null;
+  if (on) {
+    order = [];
+    for (const i of state.items.filter(i => !i.parent)) {
+      let g = order.find(g => g.group === i.grp);
+      if (!g) order.push(g = {group: i.grp, items: []});
+      g.items.push(i.id);
+    }
+    $("#panel").classList.remove("open"); openId = null; setHash(null);
+  }
+  $("#orderMsg").textContent = "";
+  document.body.classList.toggle("ordering", on);
+  render();
+}
+$("#orderBtn").onclick = () => setOrdering(true);
+$("#orderCancel").onclick = () => setOrdering(false);
+$("#orderSave").onclick = async () => {
+  $("#orderSave").disabled = true; $("#orderMsg").textContent = "";
+  try {
+    const r = await api("api/config/order", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({groups: order})});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Could not save (${r.status})`);
+    setOrdering(false); await load();
+  } catch (e) { $("#orderMsg").textContent = e.message; }
+  $("#orderSave").disabled = false;
+};
 document.querySelectorAll(".filter").forEach(b => b.onclick = () => { filter = b.dataset.f; document.querySelectorAll(".filter").forEach(x => x.classList.toggle("on", x === b)); render(); });
 $("#search").oninput = render;
 // A check starts in the background a moment after the request returns, so poll quickly for a few

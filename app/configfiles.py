@@ -82,6 +82,59 @@ def load_item_files(folder: str) -> list:
     return out
 
 
+_PLAIN = re.compile(r"[A-Za-z][A-Za-z0-9 ._-]*")
+_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
+
+
+def _scalar(value: str) -> str:
+    """A name written so YAML reads it back as the same text: bare when that is safe, quoted otherwise."""
+    value = str(value)
+    if _PLAIN.fullmatch(value) and value == value.strip() and value.lower() not in _WORDS:
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def set_group_order(text: str, groups: list) -> str:
+    """Return config.yaml's text with settings.groups replaced by `groups`, a list of
+    (group name, [item names]). Only that block is rewritten: every other line, comment and blank
+    line stays as it was. Raises ValueError when the file's layout makes that impossible to do safely."""
+    lines = text.split("\n")
+    top = next((n for n, line in enumerate(lines) if re.match(r"settings:\s*(#.*)?$", line)), None)
+    if top is None and re.search(r"^settings:\s*\S", text, re.M):
+        raise ValueError("`settings:` is written on one line in config.yaml: put its entries on lines of their own first")
+
+    def is_content(line):
+        return bool(line.strip()) and not line.lstrip().startswith("#")
+
+    indent = "  "
+    head, tail = [], []
+    if top is None:                       # no settings section yet: start one at the top of the file
+        block_at = block_end = 0
+        head, tail = ["settings:"], [""]
+    else:
+        end = next((n for n in range(top + 1, len(lines)) if is_content(lines[n]) and not lines[n].startswith((" ", "\t"))), len(lines))
+        first = next((lines[n] for n in range(top + 1, end) if is_content(lines[n])), None)
+        if first is not None:
+            indent = first[:len(first) - len(first.lstrip())]
+            if "\t" in indent:
+                raise ValueError("config.yaml is indented with tabs under `settings:`")
+        key = next((n for n in range(top + 1, end) if re.match(re.escape(indent) + r"groups:", lines[n])), None)
+        if key is None:
+            block_at = block_end = top + 1
+        else:
+            block_at, block_end = key, key + 1
+            while block_end < end and (not is_content(lines[block_end]) or len(lines[block_end]) - len(lines[block_end].lstrip()) > len(indent)):
+                block_end += 1
+            while block_end > key + 1 and not is_content(lines[block_end - 1]):   # leave trailing blanks and comments alone
+                block_end -= 1
+    block = [f"{indent}groups:"]
+    for name, items in groups:
+        entry = _scalar(name) + (": [" + ", ".join(_scalar(i) for i in items) + "]" if items else "")
+        block.append(f"{indent}{indent}- {entry}")
+    return "\n".join(lines[:block_at] + head + block + tail + lines[block_end:])
+
+
+
 # ------------------------------------------------------------------ files
 class Files:
     def __init__(self, config_path: str, data_dir: str):

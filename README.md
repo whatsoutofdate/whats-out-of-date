@@ -337,6 +337,10 @@ settings:
     - Media
 ```
 
+You do not have to write this by hand. On the dashboard, an admin can press **Edit order**, move groups and
+items up and down with the arrows, and press **Save order**. Nothing is written until Save, and Save rewrites
+only the `groups:` block in `config.yaml`: every other line and comment stays as it was.
+
 An item the list does not name comes after the named ones, so a new item appears at the end of its group
 until you place it. The list only sets the order: which group an item belongs to is still its own `group:`,
 and a name that matches no item in that group is ignored. `settings:` and `ssh:` stay in
@@ -499,7 +503,7 @@ Start checks (viewer): `POST /api/check` · `POST /api/items/{id}/check`
 
 Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST /api/test/{channel}` ·
 `GET /api/config` · `GET /api/config/file?name=` · `POST /api/config/validate {"name", "text"}` ·
-`PUT /api/config/file {"name", "text"}` · `GET /api/secrets` · `PUT /api/secrets/{NAME} {"value"}` ·
+`PUT /api/config/file {"name", "text"}` · `PUT /api/config/order {"groups": [{"group", "items": [ids]}]}` · `GET /api/secrets` · `PUT /api/secrets/{NAME} {"value"}` ·
 `GET|POST /api/users` · `PATCH|DELETE /api/users/{name}` · `GET|POST /api/keys` · `DELETE /api/keys/{id}`
 
 ## Reading the CVE column honestly

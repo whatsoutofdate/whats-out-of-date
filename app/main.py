@@ -8,13 +8,14 @@ import threading
 from contextlib import asynccontextmanager
 from typing import Optional
 
+import yaml
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from . import auth as authmod
-from . import configfiles, notify, sources, vuln
+from . import configfiles, notify, sources, validate, vuln
 from .auth import Auth
 from .engine import Engine, short
 from .util import env_names
@@ -315,6 +316,56 @@ def ssh_public_key():
         return {"key": sources.public_key(engine.ssh_cfg.get("key_file") or "")}
     except ValueError as e:
         raise HTTPException(404, str(e))
+
+
+class GroupOrder(BaseModel):
+    group: str
+    items: list[str] = []
+
+
+class Order(BaseModel):
+    groups: list[GroupOrder]
+
+
+@app.put("/api/config/order")
+def config_order(body: Order):
+    """Save the dashboard's order of groups and items as settings.groups in config.yaml. Items are
+    given by id and written by name; nothing else in the file is touched."""
+    known = {it["id"]: it for it in engine.items if not it.get("parent")}
+    names = [str(it["name"]) for it in known.values()]
+    groups = []
+    for g in body.groups:
+        listed = []
+        for item_id in g.items:
+            it = known.get(item_id)
+            if it is None or str(it.get("group", "Other")) != g.group:
+                raise HTTPException(409, "The items have changed since this page was loaded. Reload it and try again.")
+            listed.append(str(it["name"]) if names.count(str(it["name"])) == 1 else it["id"])
+        groups.append((g.group, listed))
+    try:
+        old = files.read(files.main)
+        text = configfiles.set_group_order(old, groups)
+        before, after = yaml.safe_load(old) or {}, yaml.safe_load(text) or {}
+        before_settings, after_settings = dict(before.get("settings") or {}), dict(after.get("settings") or {})
+        before_settings.pop("groups", None)
+        wanted = after_settings.pop("groups", None)
+        rest = lambda doc: {k: v for k, v in doc.items() if k != "settings"}   # noqa: E731
+        if before_settings != after_settings or rest(before) != rest(after) \
+                or validate.group_order(wanted) != ([g for g, _ in groups], dict(groups)):
+            raise ValueError("the order could not be written without changing something else in config.yaml: edit `settings.groups` by hand")
+    except yaml.YAMLError as e:
+        raise HTTPException(400, f"config.yaml could not be read: {e}")
+    except ValueError as e:
+        raise _bad(e)
+    problem = _problem(files.main, text)
+    if problem:
+        raise HTTPException(422, problem)
+    try:
+        files.write(files.main, text)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True, "error": engine.config_error}
 
 
 @app.post("/api/config/validate")

@@ -383,3 +383,45 @@ def test_settings_show_the_public_key_and_never_the_private_one(web, tmp_path, m
     key_file.write_text("not a key")
     assert c.get("/api/config/ssh-key", headers=H).status_code == 404
     assert client().get("/api/config/ssh-key", headers=H).status_code == 401      # signed out
+
+
+ORDER_CONFIG = """# lab
+settings:
+  check_interval_hours: 6   # keep this comment
+items:
+  - {name: Router, group: Network, preset: manual}
+  - {name: Plex, group: Media, preset: manual}
+  - {name: Switch, group: Network, preset: manual}
+"""
+
+
+def test_the_dashboard_order_is_saved_into_config_yaml(web, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(ORDER_CONFIG)
+    main, client, password = web()
+    c = client()
+    assert c.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    r = c.put("/api/config/order", headers=H, json={"groups": [{"group": "Media", "items": ["plex"]}, {"group": "Network", "items": ["switch", "router"]}]})
+    assert r.status_code == 200, r.text
+    text = (tmp_path / "config" / "config.yaml").read_text()
+    assert text == ORDER_CONFIG.replace("settings:\n", "settings:\n  groups:\n    - Media: [Plex]\n    - Network: [Switch, Router]\n")
+    assert [i["name"] for i in c.get("/api/items", headers=H).json()["items"]] == ["Plex", "Switch", "Router"]
+    # saving again replaces the block instead of adding a second one
+    r = c.put("/api/config/order", headers=H, json={"groups": [{"group": "Network", "items": ["router", "switch"]}, {"group": "Media", "items": []}]})
+    assert r.status_code == 200
+    text = (tmp_path / "config" / "config.yaml").read_text()
+    assert text.count("groups:") == 1 and "- Network: [Router, Switch]\n    - Media\n" in text
+    assert [i["name"] for i in c.get("/api/items", headers=H).json()["items"]] == ["Router", "Switch", "Plex"]
+
+
+def test_a_stale_or_wrong_order_is_refused_and_the_file_is_untouched(web, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(ORDER_CONFIG)
+    main, client, password = web()
+    c = client()
+    assert c.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    for groups in ([{"group": "Network", "items": ["gone"]}], [{"group": "Media", "items": ["router"]}]):
+        assert c.put("/api/config/order", headers=H, json={"groups": groups}).status_code == 409
+    assert c.put("/api/config/order", headers=H, json={"groups": [{"group": "A", "items": []}, {"group": "A", "items": []}]}).status_code == 400
+    assert (tmp_path / "config" / "config.yaml").read_text() == ORDER_CONFIG
+    assert client().put("/api/config/order", headers=H, json={"groups": []}).status_code == 401

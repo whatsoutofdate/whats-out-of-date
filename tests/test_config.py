@@ -275,3 +275,45 @@ def test_settings_groups_mistakes_are_explained(load, groups, message):
           - {{name: Router, group: Network, preset: manual}}
     """)
     assert message in e.config_error, e.config_error
+
+
+# ---------------------------------------------------------------- writing settings.groups back
+
+import yaml
+from app import configfiles
+
+ORDER = [("Network", ["pfSense", "Pi-hole 1"]), ("Media", [])]
+BLOCK = "  groups:\n    - Network: [pfSense, Pi-hole 1]\n    - Media\n"
+
+
+def test_order_is_added_under_settings_and_nothing_else_moves():
+    text = "# my lab\nsettings:\n  check_interval_hours: 6   # versions\n\nitems:\n  - {name: pfSense}\n"
+    out = configfiles.set_group_order(text, ORDER)
+    assert out == "# my lab\nsettings:\n" + BLOCK + "  check_interval_hours: 6   # versions\n\nitems:\n  - {name: pfSense}\n"
+
+
+@pytest.mark.parametrize("old", [
+    "  groups: [Media, Network]\n",
+    "  groups:\n    - Media\n    - Network: [a, b]\n",
+    "  groups:\n    # my favourite first\n    - Media\n\n    - Network:\n        - a\n        - b\n",
+])
+def test_an_existing_groups_block_is_replaced_whatever_its_shape(old):
+    text = "settings:\n  base_url: http://x\n" + old + "\n  # keep me\n  notify: {}\nssh:\n  user: wood\n"
+    out = configfiles.set_group_order(text, ORDER)
+    assert out == "settings:\n  base_url: http://x\n" + BLOCK + "\n  # keep me\n  notify: {}\nssh:\n  user: wood\n"
+
+
+def test_order_starts_a_settings_section_when_there_is_none():
+    out = configfiles.set_group_order("items:\n  - {name: pfSense}\n", ORDER)
+    assert out == "settings:\n" + BLOCK + "\nitems:\n  - {name: pfSense}\n"
+
+
+def test_order_follows_the_files_own_indent_and_quotes_awkward_names():
+    out = configfiles.set_group_order("settings:\n    base_url: x\n", [("On", ["true", "a: b", "#1", " x", "Plex (main)", "Ünï"])])
+    assert yaml.safe_load(out)["settings"]["groups"] == [{"On": ["true", "a: b", "#1", " x", "Plex (main)", "Ünï"]}]
+    assert out.splitlines()[1] == "    groups:"
+
+
+def test_order_refuses_a_one_line_settings_section():
+    with pytest.raises(ValueError, match="written on one line"):
+        configfiles.set_group_order("settings: {base_url: x}\nitems: []\n", ORDER)
