@@ -326,7 +326,20 @@ settings:
 ```
 
 A group that is not in the list follows the listed ones, and the order of items inside a group is the order
-they were read in. `settings:` and `ssh:` stay in
+they were read in. To choose that as well, give a group the names of its items:
+
+```yaml
+settings:
+  groups:
+    - Network: [pfSense, Pi-hole 1, Pi-hole 2]
+    - Hosts: [Proxmox 1, Proxmox 2]
+    - Home
+    - Media
+```
+
+An item the list does not name comes after the named ones, so a new item appears at the end of its group
+until you place it. The list only sets the order: which group an item belongs to is still its own `group:`,
+and a name that matches no item in that group is ignored. `settings:` and `ssh:` stay in
 `config.yaml`, which no longer needs an `items:` list of its own. Presets and `${NAME}` secrets work in these
 files as they do in `config.yaml`, and they can be created and edited under **Settings > Configuration**.
 

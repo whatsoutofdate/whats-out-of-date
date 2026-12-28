@@ -69,13 +69,21 @@ class Engine:
             blocks.append([merged] + self._children(merged, raw.get("ssh") or {}))
         validate.report(validate.check_items(parents) + validate.check_settings(raw.get("settings") or {}))
         # Keep each group together whichever file its items came from. settings.groups names the groups
-        # in the order to show them; a group it does not name follows, in the order it first appears.
-        order = [str(g) for g in (raw.get("settings") or {}).get("groups") or []]
+        # in the order to show them, and may list a group's items in order too. A group or item it does
+        # not name follows the named ones, in the order it was read.
+        order, wanted = validate.group_order((raw.get("settings") or {}).get("groups"))
         for block in blocks:
             group = str(block[0].get("group", "Other"))
             if group not in order:
                 order.append(group)
-        blocks.sort(key=lambda block: order.index(str(block[0].get("group", "Other"))))   # stable: order within a group is kept
+
+        def place(block):
+            head = block[0]
+            group = str(head.get("group", "Other"))
+            names = wanted.get(group, [])
+            spot = next((n for n, name in enumerate(names) if name in (str(head["name"]), head["id"])), len(names))
+            return order.index(group), spot
+        blocks.sort(key=place)        # stable: items the list does not name keep the order they were read in
         items = [it for block in blocks for it in block]
         for pos, merged in enumerate(items):
             merged["position"] = pos

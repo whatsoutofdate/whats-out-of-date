@@ -227,3 +227,51 @@ def test_settings_groups_must_be_a_list(load):
           - {name: Router, group: Network, preset: manual}
     """)
     assert "settings.groups must be a list" in e.config_error
+
+
+def test_a_group_can_list_its_items_in_order_and_new_items_go_last(load):
+    e = load("""
+        settings:
+          groups:
+            - Network: [Pi-hole 2, router, Gone away]
+            - Hosts:
+            - Media
+        items:
+          - {name: Plex, group: Media, preset: manual}
+          - {name: Router, group: Network, preset: manual}
+          - {name: New switch, group: Network, preset: manual}
+          - {name: Pi-hole 1, group: Network, preset: manual}
+          - {name: Node, group: Hosts, preset: manual}
+    """, items={"more.yaml": """
+        - {name: Pi-hole 2, group: Network, preset: manual}
+    """})
+    assert e.config_error == ""
+    assert _order(e) == [("Network", "Pi-hole 2"), ("Network", "Router"), ("Network", "New switch"), ("Network", "Pi-hole 1"),
+                         ("Hosts", "Node"), ("Media", "Plex")]
+
+
+def test_listing_an_item_under_another_group_does_not_move_it(load):
+    e = load("""
+        settings:
+          groups: [{Network: [Plex]}, Media]
+        items:
+          - {name: Plex, group: Media, preset: manual}
+          - {name: Router, group: Network, preset: manual}
+    """)
+    assert _order(e) == [("Network", "Router"), ("Media", "Plex")]
+
+
+@pytest.mark.parametrize("groups, message", [
+    ("[Network, Network]", "lists group 'Network' twice"),
+    ("[{Network: Router}]", "the items of group 'Network' must be a list"),
+    ("[{Network: [a], Hosts: [b]}]", "settings.groups must be a list of group names"),
+    ("[[Network]]", "settings.groups must be a list of group names"),
+])
+def test_settings_groups_mistakes_are_explained(load, groups, message):
+    e = load(f"""
+        settings:
+          groups: {groups}
+        items:
+          - {{name: Router, group: Network, preset: manual}}
+    """)
+    assert message in e.config_error, e.config_error

@@ -86,15 +86,46 @@ def check_items(items: list) -> list:
     return out
 
 
+def _plain(value) -> bool:
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
+def group_order(groups) -> tuple:
+    """Read settings.groups into (group names in order, {group: its item names in order}). Each entry
+    is a group name, or `Name: [item, item]` to also put that group's items in order."""
+    names, items = [], {}
+    if groups is None:
+        return names, items
+    shape = "settings.groups must be a list of group names, each optionally with its items: [Network, {Hosts: [Node 1, Node 2]}]"
+    if not isinstance(groups, list):
+        raise ValueError(shape)
+    for entry in groups:
+        if _plain(entry):
+            name, listed = str(entry), []
+        elif isinstance(entry, dict) and len(entry) == 1:
+            (name, listed), = entry.items()
+            name, listed = str(name), [] if listed is None else listed
+            if not isinstance(listed, list) or not all(_plain(x) for x in listed):
+                raise ValueError(f"settings.groups: the items of group {name!r} must be a list of item names")
+        else:
+            raise ValueError(shape)
+        if name in names:
+            raise ValueError(f"settings.groups lists group {name!r} twice")
+        names.append(name)
+        items[name] = [str(x) for x in listed]
+    return names, items
+
+
 def check_settings(settings: dict) -> list:
     out = []
     for key in ("check_interval_hours", "cve_interval_hours"):
         value = settings.get(key)
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
             out.append(f"settings.{key} must be a number greater than 0")
-    groups = settings.get("groups")
-    if groups is not None and (not isinstance(groups, list) or not all(isinstance(g, (str, int, float)) and not isinstance(g, bool) for g in groups)):
-        out.append("settings.groups must be a list of group names, e.g. [Network, Hosts, Media]")
+    try:
+        group_order(settings.get("groups"))
+    except ValueError as e:
+        out.append(str(e))
     notify = settings.get("notify") or {}
     if not isinstance(notify, dict):
         return out + ["settings.notify must be a mapping of channels"]
