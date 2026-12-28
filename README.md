@@ -558,6 +558,11 @@ python -m pytest
 The tests cover config loading and validation, presets, where component commands run, Docker image detection,
 the notification channels, the login, roles, API keys and the settings page. None of them need a network or a real host.
 
+## Roadmap
+
+What is planned and what might come later is in [ROADMAP.md](ROADMAP.md), together with the design choices
+already made. Released changes are in [CHANGELOG.md](CHANGELOG.md).
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
