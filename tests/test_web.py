@@ -215,7 +215,7 @@ def test_wood_auth_account_can_sign_in_on_the_page_but_not_change_its_password_t
 def test_reading_checking_and_saving_the_config(web, tmp_path):
     main, new, pw = web()
     c = signed_in(new, "admin", pw)
-    assert c.get("/api/config").json() == {"files": ["config.yaml"], "main": "config.yaml", "writable": True, "error": ""}
+    assert c.get("/api/config").json() == {"files": ["config.yaml"], "main": "config.yaml", "writable": True, "error": "", "hints": []}
     assert c.get("/api/config/file?name=config.yaml").json()["text"] == CONFIG
     bad = "items:\n  - {name: P, preset: plexx, url: 'http://x'}\n"
     r = c.post("/api/config/validate", headers=H, json={"name": "config.yaml", "text": bad})

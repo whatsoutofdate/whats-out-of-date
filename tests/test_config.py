@@ -317,3 +317,93 @@ def test_order_follows_the_files_own_indent_and_quotes_awkward_names():
 def test_order_refuses_a_one_line_settings_section():
     with pytest.raises(ValueError, match="written on one line"):
         configfiles.set_group_order("settings: {base_url: x}\nitems: []\n", ORDER)
+
+
+# ------------------------------------------------------------------ stale ignores and other hints
+IGNORES = """
+items:
+  - name: Wiki
+    preset: manual
+    ignore_cves:
+      - {id: CVE-2020-1, reason: "not our platform"}
+      - {id: cve-2020-2}
+"""
+
+
+def _looked_up(e, found, version="1.0", **cols):
+    """Pretend the CVE lookup for `version` ran and returned `found`."""
+    e.db.update_item("wiki", current="1.0", mode="version", cve_source="NVD", cve_version=version,
+                     cve_checked_at="2026-01-01T00:00:00Z", cve_error="", **cols)
+    e.db.x("DELETE FROM cves WHERE item_id='wiki'")
+    for cve in found:
+        e.db.x("INSERT INTO cves(item_id,cve_id,version,severity,kev) VALUES('wiki',?,'1.0','HIGH',0)", (cve,))
+
+
+def test_an_ignore_is_stale_once_the_lookup_for_the_installed_version_no_longer_returns_it(load):
+    e = load(IGNORES)
+    _looked_up(e, ["CVE-2020-1", "CVE-2020-2", "CVE-2020-3"])
+    row = e.detail("wiki")
+    assert row["stale_ignores"] == [] and row["cve"] == {**row["cve"], "ignored": 2, "total": 1, "stale": 0}
+
+    _looked_up(e, ["CVE-2020-2"])
+    row = e.detail("wiki")
+    assert row["stale_ignores"] == [{"cve_id": "CVE-2020-1", "reason": "not our platform", "shipped": False}]
+    assert row["cve"]["stale"] == 1 and row["cve"]["ignored"] == 1
+    hints = e.config_hints()
+    assert len(hints) == 1 and "Wiki: CVE-2020-1 no longer matches the installed version (1.0)" in hints[0]
+
+
+@pytest.mark.parametrize("state", [
+    {"cve_checked_at": ""},                       # never looked up
+    {"cve_error": "HTTP 503"},                    # the lookup failed, so the old list proves nothing
+    {"cve_source": ""},                           # no CVE source for this item
+    {"mode": "digest"},                           # no version to match
+])
+def test_no_ignore_is_called_stale_when_the_lookup_cannot_be_trusted(load, state):
+    e = load(IGNORES)
+    _looked_up(e, [])
+    e.db.update_item("wiki", **state)
+    assert e.detail("wiki")["stale_ignores"] == [] and e.config_hints() == []
+
+
+def test_no_ignore_is_called_stale_when_the_lookup_was_for_an_older_version(load):
+    e = load(IGNORES)
+    _looked_up(e, [], version="0.9")
+    assert e.detail("wiki")["stale_ignores"] == [] and e.config_hints() == []
+
+
+def test_a_stale_ignore_never_changes_counts_or_attention(load):
+    e = load(IGNORES)
+    _looked_up(e, [])
+    row = e.detail("wiki")
+    assert row["cve"]["stale"] == 2 and row["cve"]["total"] == 0 and row["cve"]["ignored"] == 0
+    assert e.summary()["vulnerable"] == 0 and e.summary()["cves"] == 0
+
+
+def test_the_apps_own_shipped_ignore_is_marked_and_kept_out_of_the_settings_hints(load):
+    e = load("items:\n  - {name: Self, preset: self}\n")
+    iid = "self--python"
+    assert e.ignored(iid)
+    e.db.update_item(iid, current="3.13.1", mode="version", cve_source="NVD", cve_version="3.13.1",
+                     cve_checked_at="2026-01-01T00:00:00Z", cve_error="")
+    stale = e.detail(iid)["stale_ignores"]
+    assert stale and all(s["shipped"] for s in stale)
+    assert e.config_hints() == []
+
+
+def test_hints_for_group_order_names_that_match_nothing(load):
+    e = load("""
+        settings:
+          groups:
+            - network: [Router]
+            - Home: [Hub, Old name, hub-two]
+            - Spare
+        items:
+          - {name: Router, group: Network, preset: manual}
+          - {name: Hub, group: Home, preset: manual}
+          - {name: Hub two, group: Home, preset: manual}
+    """)
+    hints = e.config_hints()
+    assert len(hints) == 2
+    assert "'network'" in hints[0] and "'Network'" in hints[0]
+    assert "'Old name' under 'Home'" in hints[1]

@@ -214,7 +214,8 @@ function cvePill(i) {
   if (!i.cve_source) return `<span class="sub">${i.parent ? "not matched" : "no CVE source"}</span>`;
   if (i.cve_error) return `<span class="pill mute">Lookup failed</span>`;
   if (!i.cve_checked_at) return `<span class="sub">not checked yet</span>`;
-  const ign = c.ignored ? `<div class="sub">${c.ignored} ignored</div>` : "";
+  const ign = (c.ignored ? `<div class="sub">${c.ignored} ignored</div>` : "")
+    + (c.stale ? `<div class="sub" title="An ignore_cves entry that no longer matches the installed version. Open the item for details.">${c.stale} ignore${c.stale > 1 ? "s" : ""} no longer needed</div>` : "");
   if (!c.total) return `<span class="pill ok">None known</span>` + ign;
   let h = c.kev ? `<span class="pill solid">${c.kev} exploited</span> ` : "";
   const cls = c.critical ? "bad" : c.high ? "warn" : "mute";
@@ -336,6 +337,11 @@ async function openPanel(id, quiet) {
         ${c.epss != null ? `<span class="pill mute" title="EPSS: probability of exploitation in the next 30 days">EPSS ${(c.epss * 100).toFixed(1)}%</span>` : ""}
         ${c.fixed_in_latest === 1 ? `<span class="pill ok">Fixed in ${esc(d.latest)}</span>` : c.fixed_in_latest === 0 ? `<span class="pill warn">Not fixed in ${esc(d.latest)}</span>` : ""}
         </div><p>${esc(c.summary)}</p><div class="sub">published ${esc(c.published)}</div></div>`;
+    }
+    for (const s of d.stale_ignores || []) {
+      h += `<div class="cve" style="opacity:.75"><div class="row"><b>${esc(s.cve_id)}</b><span class="pill mute">Ignore no longer needed</span></div>
+        <p>This CVE is in <code>ignore_cves</code> but no longer matches the installed version${d.current ? " (" + esc(d.current) + ")" : ""}, so the entry does nothing now${s.shipped ? ". It comes with the app and will go in a later release" : " and can be removed from the configuration"}.</p>
+        ${s.reason ? `<div class="sub">Reason given: ${esc(s.reason)}</div>` : ""}</div>`;
     }
   }
   if (d.components && d.components.length) {

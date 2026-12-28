@@ -115,6 +115,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
       <span id="dirty" style="color:var(--muted)"></span>
     </div>
     <div class="msg" id="cfgMsg" role="status"></div>
+    <div id="hints" style="display:none;margin-top:12px"><label>Worth tidying up</label><ul id="hintList" style="margin:4px 0 0;padding-left:20px;color:var(--muted)"></ul></div>
   </div>
   <div class="card">
     <h2>SSH public key</h2>
@@ -286,6 +287,11 @@ async function loadFiles(keep) {
   if (keep && c.files.includes(keep)) $("#file").value = keep;
   await openFile($("#file").value);
   if (c.error) say("#cfgMsg", "The configuration in use has a problem: " + c.error, "bad");
+  showHints(c.hints);
+}
+function showHints(hints) {
+  $("#hints").style.display = hints && hints.length ? "" : "none";
+  $("#hintList").innerHTML = (hints || []).map(h => `<li>${esc(h)}</li>`).join("");
 }
 async function openFile(name) {
   const f = await api("api/config/file?name=" + encodeURIComponent(name));
@@ -311,6 +317,7 @@ $("#save").onclick = async () => {
   try {
     await api("api/config/file", "PUT", {name: currentFile, text: $("#editor").value});
     loadedText = $("#editor").value; markDirty(); say("#cfgMsg", "Saved and in use.", "ok");
+    api("api/config").then(c => showHints(c.hints)).catch(() => {});
   } catch (e) { say("#cfgMsg", e.message, "bad"); }
 };
 $("#newItems").onclick = async () => {

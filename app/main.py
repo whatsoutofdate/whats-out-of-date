@@ -304,7 +304,8 @@ def _problem(name: str, text) -> str:
 
 @app.get("/api/config")
 def config_files():
-    return {"files": files.names(), "main": files.main, "writable": files.writable(), "error": engine.config_error}
+    return {"files": files.names(), "main": files.main, "writable": files.writable(), "error": engine.config_error,
+            "hints": engine.config_hints()}
 
 
 @app.get("/api/config/file")

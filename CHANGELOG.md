@@ -3,6 +3,14 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
+## Unreleased
+
+- **Ignores that are no longer needed**: when a CVE in an item's `ignore_cves` stops matching the installed
+  version, the item's panel and its row say so, and Settings > Configuration lists it under "Worth tidying
+  up". Nothing is removed for you, and counts and notifications are unchanged.
+- **Hints for `settings.groups`**: the same list names an item in a group's order that matches no item (after
+  a rename, say), and a group name that differs from the real one only in capitals.
+
 ## 0.3.0
 
 - **Blue Iris**: new `blueiris` preset and detect type. The installed version is read from Blue Iris's own

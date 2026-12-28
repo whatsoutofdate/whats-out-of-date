@@ -189,6 +189,47 @@ class Engine:
                 out[str(entry).upper()] = ""
         return out
 
+    def stale_ignores(self, row: dict, present) -> list:
+        """ignore_cves entries that no longer do anything: the last CVE lookup, made for the version that is
+        installed now, did not return them. Empty whenever that cannot be said for certain (no lookup yet,
+        the lookup failed, or it was made for an older version)."""
+        if (row.get("mode") != "version" or not row.get("cve_source") or not row.get("cve_checked_at")
+                or row.get("cve_error") or not row.get("current") or row.get("cve_version") != row.get("current")):
+            return []
+        present = {str(p).upper() for p in present}
+        # WOOD's own components ship with their ignores in a built-in preset, which is not the user's to edit
+        shipped = ((self.item_cfg(row["id"]) or {}).get("detect") or {}).get("type") == "self"
+        return [{"cve_id": k, "reason": v, "shipped": shipped}
+                for k, v in self.ignored(row["id"]).items() if k and k not in present]
+
+    def config_hints(self) -> list:
+        """Things in the configuration that still load but no longer do what they were written for."""
+        out = []
+        for r in self.list_items():
+            ids = ", ".join(s["cve_id"] for s in r["stale_ignores"] if not s["shipped"])
+            if not ids:
+                continue
+            out.append(f"{r['name']}: {ids} no longer matches the installed version ({r['current']}), "
+                       f"so its ignore_cves entry can be removed.")
+        try:
+            names, per_group = validate.group_order(self.settings.get("groups"))
+        except ValueError:
+            return out
+        tops = [i for i in self.items if not i.get("parent")]
+        groups = {i.get("group", "Other") for i in tops}
+        for g in names:
+            twin = next((x for x in groups if x != g and x.lower() == g.lower()), None)
+            if g not in groups and twin:
+                out.append(f"settings.groups lists {g!r}, but the items use {twin!r}. Names must match exactly, "
+                           f"capitals included.")
+        for g, wanted in per_group.items():
+            have = {k for i in tops if i.get("group", "Other") == g for k in (i["name"], i["id"])}
+            for n in wanted:
+                if g in groups and n not in have:
+                    out.append(f"settings.groups lists {n!r} under {g!r}, but no item in that group has that "
+                               f"name. It may have been renamed or moved.")
+        return out
+
     # ------------------------------------------------------------ events
     def event(self, bucket, key, kind, item, title, detail="", severity="", kev=0):
         try:
@@ -533,9 +574,10 @@ class Engine:
         rows = self.db.q("SELECT * FROM items WHERE active=1 ORDER BY position")
         counts = {}
         zero = {"total": 0, "kev": 0, "critical": 0, "high": 0, "fixable": 0, "ignored": 0}
-        skip = {}
+        skip, present = {}, {}
         for c in self.db.q("SELECT item_id, cve_id, severity, kev, fixed_in_latest FROM cves"):
             d = counts.setdefault(c["item_id"], dict(zero))
+            present.setdefault(c["item_id"], set()).add(c["cve_id"])
             if c["cve_id"].upper() in skip.setdefault(c["item_id"], self.ignored(c["item_id"])):
                 d["ignored"] += 1
                 continue
@@ -548,6 +590,8 @@ class Engine:
             "SELECT h.* FROM history h JOIN (SELECT item_id, MAX(id) m FROM history GROUP BY item_id) x ON h.id=x.m")}
         for r in rows:
             r["cve"] = counts.get(r["id"], dict(zero))
+            r["stale_ignores"] = self.stale_ignores(r, present.get(r["id"], ()))
+            r["cve"]["stale"] = len(r["stale_ignores"])
             h = last.get(r["id"]) or {}
             r["installed_release_date"] = h.get("release_date", "")
             r["installed_seen"] = "" if h.get("baseline") else h.get("seen_at", "")

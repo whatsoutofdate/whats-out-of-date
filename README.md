@@ -454,6 +454,11 @@ briefly resets that integration's entities.
 Dismissing a false match: add `ignore_cves: [{id: CVE-2020-5742, reason: "why"}]` to the item. The CVE stays
 visible in the item's panel, marked Ignored, but leaves the counts, the Homer card and notifications.
 
+An ignore is written for one version's problem. Once an update fixes it, the CVE stops matching and the entry
+does nothing. The item's panel then shows it as "Ignore no longer needed", and Settings > Configuration lists
+it under "Worth tidying up", so you can delete the line. This is only said after a CVE lookup has succeeded
+for the version that is installed now.
+
 Finding the right CPE for something new: `GET /api/cpe-search?q=frigate` lists vendor:product pairs from NVD.
 
 ## Integrations
