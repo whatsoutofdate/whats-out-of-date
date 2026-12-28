@@ -407,3 +407,76 @@ def test_hints_for_group_order_names_that_match_nothing(load):
     assert len(hints) == 2
     assert "'network'" in hints[0] and "'Network'" in hints[0]
     assert "'Old name' under 'Home'" in hints[1]
+
+
+# ------------------------------------------------------------------ ignores.yaml and removing a written ignore
+from app import configfiles  # noqa: E402
+
+
+def test_ignores_file_adds_to_an_items_own_ignores_and_is_told_apart(load, tmp_path):
+    e = load(IGNORES)
+    (tmp_path / "config" / "ignores.yaml").write_text(configfiles.dump_ignores(
+        {"wiki": [{"id": "CVE-2020-9", "reason": 'said "no": fine'}], "gone": [{"id": "CVE-2020-8", "reason": "x"}]}),
+        encoding="utf-8")
+    e.load_config()
+    assert e.config_error == ""
+    assert e.ignored("wiki") == {"CVE-2020-1": "not our platform", "CVE-2020-2": "", "CVE-2020-9": 'said "no": fine'}
+    assert e.ignore_source("wiki") == {"CVE-2020-1": "written", "CVE-2020-2": "written", "CVE-2020-9": "button"}
+    assert any("'gone'" in h for h in e.config_hints())
+
+
+@pytest.mark.parametrize("text", ["- a list\n", "wiki: CVE-2020-1\n", "wiki: [CVE-2020-1]\n", "wiki: [{reason: none}]\n"])
+def test_a_malformed_ignores_file_is_a_config_error_naming_it(load, tmp_path, text):
+    e = load(IGNORES)
+    (tmp_path / "config" / "ignores.yaml").write_text(text, encoding="utf-8")
+    assert "ignores.yaml" in e.problem_with(str(tmp_path / "config" / "config.yaml"))
+
+
+WRITTEN = """\
+# my config
+items:
+  - name: Wiki
+    preset: manual
+    ignore_cves:
+      # first
+      - {id: CVE-2020-1, reason: "one # not a comment"}
+      - id: CVE-2020-2
+        reason: >
+          spread over
+          lines
+    link: http://example.test
+  - name: Shop
+    preset: manual
+    ignore_cves:
+      - {id: cve-2020-1, reason: "same CVE, other item"}
+  - {name: Inline, preset: manual, ignore_cves: [{id: CVE-2020-5, reason: x}]}
+"""
+
+
+def test_cutting_a_written_ignore_removes_only_that_entry():
+    out = configfiles.cut_written_ignore(WRITTEN, "shop", "CVE-2020-1")
+    assert out == WRITTEN.replace('    ignore_cves:\n      - {id: cve-2020-1, reason: "same CVE, other item"}\n', "")
+    out = configfiles.cut_written_ignore(WRITTEN, "wiki", "cve-2020-1")
+    assert out == WRITTEN.replace('      - {id: CVE-2020-1, reason: "one # not a comment"}\n', "")
+    out = configfiles.cut_written_ignore(WRITTEN, "wiki", "CVE-2020-2")
+    assert out == WRITTEN.replace("      - id: CVE-2020-2\n        reason: >\n          spread over\n          lines\n", "")
+    assert "# first" in out and "link: http://example.test" in out
+
+
+def test_cutting_refuses_what_it_cannot_do_safely():
+    with pytest.raises(ValueError, match="by hand"):
+        configfiles.cut_written_ignore(WRITTEN, "inline", "CVE-2020-5")          # written inside one line
+    with pytest.raises(LookupError):
+        configfiles.cut_written_ignore(WRITTEN, "wiki", "CVE-2020-5")            # that item does not ignore it
+    mixed = WRITTEN + "  - {name: Two, preset: manual, ignore_cves: [{id: CVE-2020-1, reason: x}]}\n"
+    with pytest.raises(ValueError, match="by hand"):
+        configfiles.cut_written_ignore(mixed, "wiki", "CVE-2020-1")              # lines and entries do not pair up
+
+
+def test_cutting_an_ignore_on_a_component():
+    text = ("items:\n  - name: Cam\n    preset: manual\n    host: h\n    container: c\n    components:\n"
+            "      - name: openssl\n        ignore_cves:\n          - {id: CVE-2020-7, reason: x}\n      - os\n")
+    out = configfiles.cut_written_ignore(text, "cam--openssl", "CVE-2020-7")
+    assert out == text.replace("        ignore_cves:\n          - {id: CVE-2020-7, reason: x}\n", "")
+    with pytest.raises(LookupError):
+        configfiles.cut_written_ignore(text, "cam", "CVE-2020-7")

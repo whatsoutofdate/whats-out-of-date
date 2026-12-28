@@ -437,3 +437,45 @@ def test_both_pages_load_the_shared_menu_which_needs_a_login(web):
     assert "Reorder dashboard" in r.text
     for url in ("/", "/settings"):
         assert '<script src="menu.js"></script>' in c.get(url).text
+
+
+def test_ignoring_and_unignoring_a_cve_from_the_dashboard(web, tmp_path):
+    main, client, password = web()
+    c = client()
+    assert c.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    cfg = main.files.config_path
+    base = ("items:\n  - name: Wiki\n    preset: manual\n    ignore_cves:\n"
+            "      - {id: CVE-2020-1, reason: \"by hand\"}\n  - {name: Shop, preset: manual}\n")
+    assert c.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": base}).status_code == 200
+
+    bad = [("nope", {"cve_id": "CVE-2020-2", "reason": "x"}, 404), ("wiki", {"cve_id": "CVE-2020-2", "reason": "  "}, 400),
+           ("wiki", {"cve_id": "not an id; rm", "reason": "x"}, 400), ("wiki", {"cve_id": "cve-2020-1", "reason": "x"}, 409)]
+    for item, body, status in bad:
+        assert c.post(f"/api/items/{item}/ignores", headers=H, json=body).status_code == status
+    assert "ignores.yaml" not in c.get("/api/config").json()["files"]
+
+    assert c.post("/api/items/wiki/ignores", headers=H, json={"cve_id": "cve-2020-2", "reason": " not\n used "}).status_code == 200
+    assert main.engine.ignored("wiki") == {"CVE-2020-1": "by hand", "CVE-2020-2": "not used"}
+    assert main.engine.ignored("shop") == {}
+    assert c.get("/api/config").json()["files"] == ["config.yaml", "ignores.yaml"]
+    assert open(cfg, encoding="utf-8").read() == base                      # the user's file is untouched
+
+    r = c.delete("/api/items/wiki/ignores/CVE-2020-2", headers=H)
+    assert r.status_code == 200 and r.json()["file"] == "ignores.yaml"
+    r = c.delete("/api/items/wiki/ignores/cve-2020-1", headers=H)
+    assert r.status_code == 200 and r.json()["file"] == "config.yaml"
+    assert main.engine.ignored("wiki") == {}
+    assert open(cfg, encoding="utf-8").read() == "items:\n  - name: Wiki\n    preset: manual\n  - {name: Shop, preset: manual}\n"
+    assert c.delete("/api/items/wiki/ignores/CVE-2020-1", headers=H).status_code == 404
+
+
+def test_a_viewer_cannot_change_ignores(web):
+    main, client, password = web()
+    admin = client()
+    assert admin.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    assert admin.post("/api/users", headers=H, json={"name": "vera", "password": "a long enough pass", "role": "viewer"}).status_code == 200
+    v = client()
+    assert v.post("/api/login", headers=H, json={"user": "vera", "password": "a long enough pass"}).status_code == 200
+    item = main.engine.items[0]["id"]
+    assert v.post(f"/api/items/{item}/ignores", headers=H, json={"cve_id": "CVE-2020-2", "reason": "x"}).status_code == 403
+    assert v.delete(f"/api/items/{item}/ignores/CVE-2020-2", headers=H).status_code == 403

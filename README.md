@@ -451,12 +451,20 @@ block, What's Out of Date reloads the integration when the item looks out of dat
 reads the version again: at most once a day on scheduled checks, and always on a manual re-check. A reload
 briefly resets that integration's entities.
 
-Dismissing a false match: add `ignore_cves: [{id: CVE-2020-5742, reason: "why"}]` to the item. The CVE stays
-visible in the item's panel, marked Ignored, but leaves the counts, the Homer card and notifications.
+Dismissing a false match: open the item, press **Ignore** on the CVE and give a reason. The CVE stays visible
+in the item's panel, marked Ignored, but leaves the counts, the Homer card and notifications. **Remove ignore**
+undoes it. Both need an admin account.
+
+Ignores made with the button are kept in `config/ignores.yaml`, by item id. WOOD rewrites that file, so do
+not keep comments in it. You can still write an ignore by hand on the item instead, as
+`ignore_cves: [{id: CVE-2020-5742, reason: "why"}]`; the two are combined. Remove ignore also works on a
+hand-written one when it sits on a line of its own: that line is deleted, the file is otherwise left as it
+was, and the old version is kept in `data/config-backups`. Renaming an item changes its id, so its ignores
+in `ignores.yaml` stop applying; Settings > Configuration says so under "Worth tidying up".
 
 An ignore is written for one version's problem. Once an update fixes it, the CVE stops matching and the entry
-does nothing. The item's panel then shows it as "Ignore no longer needed", and Settings > Configuration lists
-it under "Worth tidying up", so you can delete the line. This is only said after a CVE lookup has succeeded
+does nothing. The item's panel then shows it as "Ignore no longer needed" with a Remove ignore button, and
+Settings > Configuration lists it under "Worth tidying up". This is only said after a CVE lookup has succeeded
 for the version that is installed now.
 
 Finding the right CPE for something new: `GET /api/cpe-search?q=frigate` lists vendor:product pairs from NVD.
@@ -529,8 +537,8 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
   builds, so their versions and CVEs can be taken at face value.
 - A CVE can match the version and still not apply, because NVD matches on product and version only. For
   example, the app's own Python component ships with CVE-2026-3087 ignored (at the time of writing): it
-  affects Python on Windows only, and the container runs Linux. Dismiss a case like this with `ignore_cves`
-  on the item, giving a reason. It stays visible in the item's panel, marked Ignored, and an ignore applies
+  affects Python on Windows only, and the container runs Linux. Dismiss a case like this with the Ignore
+  button in the item's panel, giving a reason. It stays visible in the item's panel, marked Ignored, and an ignore applies
   to that one item only: the same CVE is still reported for anything else you track.
 - No CVE source is set for Mealie, or for containers tracked by digest.
 

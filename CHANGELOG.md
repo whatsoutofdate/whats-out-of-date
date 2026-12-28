@@ -5,6 +5,11 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Ignore and Remove ignore buttons**: an admin can dismiss a CVE for one item from the item's panel, giving
+  a reason, and remove an ignore again. Ignores made this way are kept in a new file, `config/ignores.yaml`,
+  by item id. `ignore_cves` written on an item still works and the two are combined. Removing a hand-written
+  ignore deletes its line from your file when that can be done without touching anything else; otherwise the
+  panel says to edit it by hand.
 - **Ignores that are no longer needed**: when a CVE in an item's `ignore_cves` stops matching the installed
   version, the item's panel and its row say so, and Settings > Configuration lists it under "Worth tidying
   up". Nothing is removed for you, and counts and notifications are unchanged.

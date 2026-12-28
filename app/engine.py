@@ -85,8 +85,13 @@ class Engine:
             return order.index(group), spot
         blocks.sort(key=place)        # stable: items the list does not name keep the order they were read in
         items = [it for block in blocks for it in block]
+        # ignores made with the dashboard's button live in ignores.yaml, by item id; they add to an item's own
+        extra = configfiles.load_ignores(folder)
         for pos, merged in enumerate(items):
             merged["position"] = pos
+            if extra.get(merged["id"]):
+                merged["ignore_cves"] = list(merged.get("ignore_cves") or []) + [
+                    {**e, "button": True} for e in extra[merged["id"]]]
         return raw.get("settings") or {}, raw.get("ssh") or {}, items
 
     def problem_with(self, config_path: str) -> str:
@@ -189,6 +194,18 @@ class Engine:
                 out[str(entry).upper()] = ""
         return out
 
+    def ignore_source(self, item_id) -> dict:
+        """Where each ignore comes from: 'button' (ignores.yaml), 'shipped' (the app's own preset) or
+        'written' (the user's configuration)."""
+        cfg = self.item_cfg(item_id) or {}
+        shipped = (cfg.get("detect") or {}).get("type") == "self"
+        out = {}
+        for entry in cfg.get("ignore_cves") or []:
+            key = str(entry.get("id", "") if isinstance(entry, dict) else entry).upper()
+            button = isinstance(entry, dict) and entry.get("button")
+            out[key] = "button" if button else out.get(key) or ("shipped" if shipped else "written")
+        return out
+
     def stale_ignores(self, row: dict, present) -> list:
         """ignore_cves entries that no longer do anything: the last CVE lookup, made for the version that is
         installed now, did not return them. Empty whenever that cannot be said for certain (no lookup yet,
@@ -198,8 +215,8 @@ class Engine:
             return []
         present = {str(p).upper() for p in present}
         # WOOD's own components ship with their ignores in a built-in preset, which is not the user's to edit
-        shipped = ((self.item_cfg(row["id"]) or {}).get("detect") or {}).get("type") == "self"
-        return [{"cve_id": k, "reason": v, "shipped": shipped}
+        source = self.ignore_source(row["id"])
+        return [{"cve_id": k, "reason": v, "shipped": source.get(k) == "shipped"}
                 for k, v in self.ignored(row["id"]).items() if k and k not in present]
 
     def config_hints(self) -> list:
@@ -211,6 +228,14 @@ class Engine:
                 continue
             out.append(f"{r['name']}: {ids} no longer matches the installed version ({r['current']}), "
                        f"so its ignore_cves entry can be removed.")
+        try:
+            known = {i["id"] for i in self.items}
+            for item_id in configfiles.load_ignores(os.path.dirname(os.path.abspath(self.config_path))):
+                if item_id not in known:
+                    out.append(f"ignores.yaml has ignores for {item_id!r}, which is not an item now. It may have "
+                               f"been renamed or removed.")
+        except ValueError:
+            pass
         try:
             names, per_group = validate.group_order(self.settings.get("groups"))
         except ValueError:
@@ -604,11 +629,12 @@ class Engine:
             return None
         row["components"] = [r for r in self.list_items() if r["parent"] == item_id]
         row["history"] = self.db.q("SELECT * FROM history WHERE item_id=? ORDER BY id DESC LIMIT 50", (item_id,))
-        skip = self.ignored(item_id)
+        skip, source = self.ignored(item_id), self.ignore_source(item_id)
         cves = self.db.q("SELECT * FROM cves WHERE item_id=?", (item_id,))
         for c in cves:
             c["ignored"] = c["cve_id"].upper() in skip
             c["ignore_reason"] = skip.get(c["cve_id"].upper(), "")
+            c["ignore_shipped"] = c["ignored"] and source.get(c["cve_id"].upper()) == "shipped"
         row["cves"] = sorted(cves, key=lambda c: (c["ignored"], -c["kev"], -vuln.SEV_ORDER.get(c["severity"], 0),
                                                   -(c["score"] or 0)))
         row["releases"] = self.db.q("SELECT * FROM releases WHERE item_id=? ORDER BY first_seen DESC LIMIT 20", (item_id,))

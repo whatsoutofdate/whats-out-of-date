@@ -14,10 +14,14 @@ import time
 
 import yaml
 
+from .util import slug
+
 # The two folders next to config.yaml that hold more YAML: items/ (more of the `items:` list) and presets/.
 FOLDERS = ("items", "presets")
 EXTRA_FILE = re.compile(r"^(items|presets)/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
 SECRET_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
+IGNORES_FILE = "ignores.yaml"      # CVE ignores made with the dashboard's Ignore button; WOOD writes this one
+ADVISORY_ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+){1,6}$")   # CVE-2024-1234, GHSA-xxxx-xxxx-xxxx, PYSEC-2024-1
 KEEP_BACKUPS = 20
 MAX_SIZE = 512 * 1024
 
@@ -136,6 +140,126 @@ def set_group_order(text: str, groups: list) -> str:
 
 
 # ------------------------------------------------------------------ files
+# ------------------------------------------------------------------ ignored CVEs
+def load_ignores(folder: str) -> dict:
+    """ignores.yaml next to config.yaml: {item id: [{id, reason}]}. Raises ValueError when it is not that."""
+    try:
+        with open(os.path.join(folder, IGNORES_FILE), encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except FileNotFoundError:
+        return {}
+    except yaml.YAMLError as e:
+        raise ValueError(f"{IGNORES_FILE}: {e}") from None
+    if data is None:
+        return {}
+    shape = f"{IGNORES_FILE}: expected `item-id: [{{id: CVE-2020-1234, reason: \"why\"}}]`"
+    if not isinstance(data, dict):
+        raise ValueError(shape)
+    out = {}
+    for item_id, entries in data.items():
+        if not isinstance(entries, list) or any(not isinstance(e, dict) or not e.get("id") for e in entries):
+            raise ValueError(f"{shape}, but the entry for {item_id!r} is not a list of those")
+        out[str(item_id)] = [{"id": str(e["id"]).upper(), "reason": str(e.get("reason") or "")} for e in entries]
+    return out
+
+
+def dump_ignores(data: dict) -> str:
+    """The text of ignores.yaml. The whole file is rewritten each time, so it has one fixed layout."""
+    lines = ["# CVEs dismissed with the Ignore button on the dashboard, by item id.",
+             "# WOOD rewrites this file, so comments added here are lost. An ignore written by hand can",
+             "# stay on its item as `ignore_cves`; the two are combined.", ""]
+    for item_id in sorted(data):
+        if not data[item_id]:
+            continue
+        lines.append(f"{json.dumps(item_id, ensure_ascii=False)}:")
+        for e in data[item_id]:
+            lines.append(f"  - {{id: {e['id']}, reason: {json.dumps(e.get('reason') or '', ensure_ascii=False)}}}")
+    return "\n".join(lines) + "\n"
+
+
+def written_ignores(doc) -> list:
+    """Every ignore_cves entry in one parsed config or items file, in the order it is written, as
+    (item id, CVE id). Entries on a component belong to the component's own item id."""
+    items = doc.get("items") if isinstance(doc, dict) else doc
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or not it.get("name"):
+            continue
+        own = str(it.get("id") or slug(str(it["name"])))
+        for key, value in it.items():           # in file order, so the nth one found is the nth one written
+            if key == "ignore_cves":
+                out += [(own, str(e.get("id", "")).upper()) for e in value or [] if isinstance(e, dict)]
+            elif key == "components":
+                for comp in value or []:
+                    if isinstance(comp, dict) and comp.get("name"):
+                        out += [(f"{own}--{slug(str(comp['name']))}", str(e.get("id", "")).upper())
+                                for e in comp.get("ignore_cves") or [] if isinstance(e, dict)]
+    return out
+
+
+def _without(node, cve: str):
+    """A parsed file with every ignore of this CVE taken out, and ignore lists left empty by that dropped."""
+    if isinstance(node, list):
+        return [_without(n, cve) for n in node]
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for k, v in node.items():
+        if k == "ignore_cves":
+            kept = [e for e in v or [] if not (isinstance(e, dict) and str(e.get("id", "")).upper() == cve)]
+            if kept:
+                out[k] = kept
+        else:
+            out[k] = _without(v, cve)
+    return out
+
+
+def cut_written_ignore(text: str, item_id: str, cve: str) -> str:
+    """Take one hand-written ignore_cves entry out of a config or items file, touching nothing else.
+    Raises LookupError when this file has no such entry, and ValueError when it has one that cannot be
+    removed safely, for example several entries written on one line."""
+    cve = cve.upper()
+    before = yaml.safe_load(text)
+    found = [e for e in written_ignores(before) if e[1] == cve]       # every ignore of this CVE, in file order
+    if (item_id, cve) not in found:
+        raise LookupError(cve)
+    nth = found.index((item_id, cve))
+    lines = text.splitlines(keepends=True)
+    first = re.compile(r"^(\s*)-\s*(\{\s*)?[\"']?id[\"']?\s*:\s*[\"']?" + re.escape(cve) + r"[\"']?\s*(,|\}|#|$)", re.I)
+    starts = [n for n, line in enumerate(lines) if first.match(line.rstrip("\r\n"))]
+    by_hand = ValueError("this ignore is written in a way that cannot be removed for you: delete it from "
+                         "`ignore_cves` in the configuration by hand")
+    if len(starts) != len(found):          # some are written inline, so lines and entries do not pair up
+        raise by_hand
+    at = starts[nth]
+    indent = len(first.match(lines[at]).group(1))
+    end = at + 1
+    while end < len(lines) and lines[end].strip() and len(lines[end]) - len(lines[end].lstrip()) > indent:
+        end += 1                           # the further lines of an entry written over several lines
+    del lines[at:end]
+    # an `ignore_cves:` line left with nothing under it goes too
+    above = next((n for n in range(at - 1, -1, -1) if lines[n].strip()), None)
+    below = next((n for n in range(at, len(lines)) if lines[n].strip()), None)
+    key = re.match(r"^(\s*)ignore_cves:\s*(#.*)?$", lines[above].rstrip("\r\n")) if above is not None else None
+    if key:
+        child = re.match(r"^(\s*)-", lines[below]) if below is not None else None
+        if not child or len(child.group(1)) < len(key.group(1)):
+            del lines[above]
+    new = "".join(lines)
+    try:
+        after = yaml.safe_load(new)
+    except yaml.YAMLError:
+        raise by_hand from None
+    left = list(written_ignores(before))
+    left.remove((item_id, cve))
+    same_rest = _without(before, cve) == _without(after, cve)
+    others = [e for e in written_ignores(before) if e[1] == cve]
+    others.pop(nth)
+    if not same_rest or [e for e in written_ignores(after) if e[1] == cve] != others or written_ignores(after) != left:
+        raise by_hand
+    return new
+
+
 class Files:
     def __init__(self, config_path: str, data_dir: str):
         self.config_path = os.path.abspath(config_path)
@@ -148,6 +272,8 @@ class Files:
             return self.config_path
         if EXTRA_FILE.match(name):
             return os.path.join(self.folder, *name.split("/"))
+        if name == IGNORES_FILE:
+            return os.path.join(self.folder, IGNORES_FILE)
         raise ValueError(f"only {self.main}, items/<name>.yaml and presets/<name>.yaml can be edited here")
 
     def names(self) -> list:
@@ -156,7 +282,8 @@ class Files:
             folder = os.path.join(self.folder, sub)
             found += sorted(f"{sub}/{f}" for f in (os.listdir(folder) if os.path.isdir(folder) else [])
                             if EXTRA_FILE.match(f"{sub}/{f}"))
-        return [self.main] + found
+        own = [IGNORES_FILE] if os.path.isfile(os.path.join(self.folder, IGNORES_FILE)) else []
+        return [self.main] + own + found
 
     def read(self, name: str) -> str:
         try:

@@ -489,6 +489,83 @@ def check_one(item_id: str, bg: BackgroundTasks):
     return {"started": True}
 
 
+class Ignore(BaseModel):
+    cve_id: str
+    reason: str
+
+
+def _save_ignores(data: dict):
+    text = configfiles.dump_ignores(data)
+    problem = _problem(configfiles.IGNORES_FILE, text)
+    if problem:
+        raise HTTPException(422, problem)
+    try:
+        files.write(configfiles.IGNORES_FILE, text)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+
+
+@app.post("/api/items/{item_id}/ignores")
+def add_ignore(item_id: str, body: Ignore):
+    """Dismiss a CVE for one item, with a reason. It is stored in ignores.yaml, next to config.yaml."""
+    if not engine.item_cfg(item_id):
+        raise HTTPException(404)
+    cve, reason = body.cve_id.strip().upper(), " ".join(body.reason.split())
+    if not configfiles.ADVISORY_ID.match(cve) or len(cve) > 60:
+        raise HTTPException(400, "That does not look like a CVE or advisory id.")
+    if not reason or len(reason) > 300:
+        raise HTTPException(400, "Give a reason of up to 300 characters, so the ignore can be judged later.")
+    if cve in engine.ignored(item_id):
+        raise HTTPException(409, f"{cve} is already ignored for this item.")
+    try:
+        data = configfiles.load_ignores(files.folder)
+    except ValueError as e:
+        raise _bad(e)
+    data.setdefault(item_id, []).append({"id": cve, "reason": reason})
+    _save_ignores(data)
+    return {"ok": True}
+
+
+@app.delete("/api/items/{item_id}/ignores/{cve_id}")
+def remove_ignore(item_id: str, cve_id: str):
+    """Stop ignoring a CVE for one item. An ignore made with the button comes out of ignores.yaml; one
+    written by hand is taken out of the file it is in, if that can be done without touching anything else."""
+    if not engine.item_cfg(item_id):
+        raise HTTPException(404)
+    cve = cve_id.strip().upper()
+    source = engine.ignore_source(item_id).get(cve)
+    if not source:
+        raise HTTPException(404, f"{cve} is not ignored for this item.")
+    if source == "shipped":
+        raise HTTPException(409, "This ignore comes with the app and cannot be removed here.")
+    try:
+        data = configfiles.load_ignores(files.folder)
+        if any(e["id"] == cve for e in data.get(item_id, [])):
+            data[item_id] = [e for e in data[item_id] if e["id"] != cve]
+            _save_ignores(data)
+            return {"ok": True, "file": configfiles.IGNORES_FILE}
+        for name in files.names():
+            if name == configfiles.IGNORES_FILE or name.startswith("presets/"):
+                continue
+            try:
+                text = configfiles.cut_written_ignore(files.read(name), item_id, cve)
+            except LookupError:
+                continue
+            except yaml.YAMLError:
+                continue
+            problem = _problem(name, text)
+            if problem:
+                raise HTTPException(422, problem)
+            files.write(name, text)
+            engine.load_config()
+            return {"ok": True, "file": name}
+    except ValueError as e:
+        raise _bad(e, 409)
+    raise HTTPException(409, "This ignore comes from a preset, so it cannot be removed here: edit the preset's "
+                             "`ignore_cves` by hand.")
+
+
 class Manual(BaseModel):
     version: str
 
