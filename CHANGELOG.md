@@ -11,6 +11,8 @@ this file says so when they do.
   of running `pfSense-upgrade -c` on the firewall, so the account no longer needs to be in the admins group
   and its key can be locked to `cat /etc/version`. New `pfsense-plus` preset for pfSense Plus. See "pfSense,
   step by step" in the README.
+- **SSH user per item**: an `ssh` detect block, and so an item using the `pfsense` preset, can name its own
+  `user:` instead of relying on `ssh.user` or a per-host override.
 - **SSH public key on the Settings page**, with a Copy button, so setting up a host no longer means finding
   `id_ed25519.pub` on the server.
 - **Install scripts for the probes:** `host-scripts/install-proxmox-node.sh` and `install-linux-host.sh` set up

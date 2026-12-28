@@ -76,7 +76,7 @@ items:
   # ---- Read over SSH: the host needs the read-only wood user first (README, "Read-only SSH user")
   # - {name: Ubuntu server, group: Hosts, preset: ubuntu, host: 192.168.0.20}
   # - {name: Pi-hole, group: Network, preset: pihole, host: 192.168.0.2, link: "http://192.168.0.2/admin"}
-  # - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
+  # - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1, user: wood}
   #
   # A container on a Docker host. A version tag (or version_from: label) gives a version and CVE matching;
   # a :latest-style tag is compared by image digest only. `components` tracks what the item is built on

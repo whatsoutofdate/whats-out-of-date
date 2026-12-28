@@ -6,6 +6,7 @@ pfsense:
   detect:
     type: ssh
     host: '{host}'
+    user: '{user}'               # `user:` on the item; without it the general ssh user applies
     command: cat /etc/version
     regex: '([\d.]+)'
   latest:
@@ -22,6 +23,7 @@ pfsense-plus:
   detect:
     type: ssh
     host: '{host}'
+    user: '{user}'               # `user:` on the item; without it the general ssh user applies
     command: cat /etc/version
     regex: '([\d.]+)'
   latest:

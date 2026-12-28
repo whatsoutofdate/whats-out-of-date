@@ -239,26 +239,20 @@ What's Out of Date's own web page, not in pfSense.
    Configuration** and add this line to the `items:` list, with your firewall's address, then save:
 
    ```yaml
-   - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
+   - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1, user: wood}
    ```
 
    Use `preset: pfsense-plus` if the firewall runs pfSense Plus (versions like 26.07).
 
-   What's Out of Date logs in as `wood` unless your configuration says otherwise. If the `ssh:` section
-   at the top of the file has a `user:` line with another name, add the firewall under `hosts:` there
-   so that this one host uses `wood`:
+   `user: wood` is the user from step 3. Naming it on the item means this works whatever user your other
+   SSH hosts log in as.
 
-   ```yaml
-   ssh:
-     hosts:
-       192.168.0.1: {user: wood}
-   ```
 9. **Check it.** Still in What's Out of Date, open the new item on the dashboard and press **Re-check
    this item**. It should show the installed version, such as 2.8.1, and the latest one.
 
 If it fails with a login error, do not keep retrying: after a few failed logins pfSense stops answering
 that address for a few minutes, and the error changes to a timeout. Check that the key is on one line,
-that step 7 was saved, and that the user name matches (see step 8), then wait a few minutes and try again.
+that step 7 was saved, and that `user:` in step 8 matches the user from step 3, then wait a few minutes and try again.
 
 To undo all of this, delete the `wood` user in **System > User Manager**.
 
@@ -367,7 +361,7 @@ Custom items take three optional blocks:
 
 ```yaml
 detect: {type: http, url: ..., json: "a.b[2].c" | regex: "v([\\d.]+)", headers: {...}}
-        {type: ssh, host: ..., command: ..., regex: ...}
+        {type: ssh, host: ..., command: ..., regex: ..., user: ...}   # user is optional
         {type: docker, host: ..., container: ...}        {type: manual}
         {type: blueiris, url: ..., username: ..., password: ...}
 latest: {type: github_release, repo: owner/name}         {type: github_tags, repo: ...}

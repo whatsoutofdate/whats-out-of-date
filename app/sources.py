@@ -59,11 +59,11 @@ class SSHPool:
             return name + command[len(transport.PROBE):]
         return command
 
-    def _client(self, host):
+    def _client(self, host, user=None):
         import paramiko
 
-        if host in self.clients:
-            return self.clients[host]
+        if (host, user) in self.clients:
+            return self.clients[(host, user)]
         spec = self._spec(host)
         key_file = spec.get("key_file", KEY_FILE)
         if not os.path.exists(key_file):
@@ -79,15 +79,16 @@ class SSHPool:
         c = paramiko.SSHClient()
         c.load_host_keys(known)
         c.set_missing_host_key_policy(PinFirst())
-        c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=spec.get("user", "wood"),
+        c.connect(spec.get("address", host), port=int(spec.get("port", 22)), username=user or spec.get("user", "wood"),
                   key_filename=key_file, timeout=10, banner_timeout=15, auth_timeout=15,
                   allow_agent=False, look_for_keys=False)
-        self.clients[host] = c
+        self.clients[(host, user)] = c
         return c
 
-    def run(self, host, command, timeout=30) -> str:
+    def run(self, host, command, timeout=30, user=None) -> str:
+        """`user` is the account one item asks for; without it the host's or the general ssh.user applies."""
         with self.lock:
-            _, out, err = self._client(host).exec_command(self._command(host, command), timeout=timeout)
+            _, out, err = self._client(host, user).exec_command(self._command(host, command), timeout=timeout)
             text = out.read().decode(errors="replace")
             etext = err.read().decode(errors="replace")
             return text if text.strip() else etext
@@ -99,6 +100,17 @@ class SSHPool:
             except Exception:
                 pass
         self.clients = {}
+
+
+def _ssh_user(spec: dict) -> dict:
+    """The account an ssh detect or latest block names with `user:`, as an argument for SSHPool.run.
+    Empty when it names none; a preset's unfilled '{user}' counts as none."""
+    user = str(spec.get("user") or "")
+    if not user or user.startswith("{"):
+        return {}
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}", user):
+        raise ValueError(f"not a user name: {user!r}")
+    return {"user": user}
 
 
 def public_key(key_file: str = "") -> str:
@@ -155,7 +167,7 @@ def detect(item: dict, row: dict, ctx: Ctx) -> dict:
         r = _http(spec, lan=True)
         return {"version": _pick(spec, r.text, r.json), "mode": "version"}
     if kind == "ssh":
-        out = ctx.ssh.run(spec["host"], spec["command"])
+        out = ctx.ssh.run(spec["host"], spec["command"], **_ssh_user(spec))
         if spec.get("os_release"):
             return _os_release(out)
         if spec.get("commit"):  # built from source: the "version" is a git commit
@@ -438,7 +450,7 @@ def _latest_one(spec, found: dict, ctx: Ctx):
             date = to_date(m.group(1)) if m else ""
         return {"version": _pick(spec, data_text, loader), "date": date, "url": spec.get("link", "")}
     if kind == "ssh":
-        out = ctx.ssh.run(spec["host"], spec["command"], timeout=90)
+        out = ctx.ssh.run(spec["host"], spec["command"], timeout=90, **_ssh_user(spec))
         m = re.search(spec["regex"], out, re.M | re.S)
         if m:
             return {"version": m.group(1), "date": "", "url": spec.get("link", "")}

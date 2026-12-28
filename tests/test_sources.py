@@ -204,3 +204,46 @@ def test_pfsense_latest_is_the_newest_released_row_of_its_edition(preset, versio
     assert sources._pick(spec, page, None) == version
     import re
     assert re.search(spec["date_regex"], page, re.M | re.S).group(1) == "2026-11-19"
+
+
+class UserSSH:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, host, command, **kw):
+        self.calls.append((host, command, kw))
+        return "2.8.1-RELEASE"
+
+
+@pytest.mark.parametrize("extra, sent", [({}, {}), ({"user": "{user}"}, {}), ({"user": "wood"}, {"user": "wood"})])
+def test_an_ssh_item_can_name_its_own_user(extra, sent):
+    ctx = Ctx()
+    ctx.ssh = UserSSH()
+    spec = {"type": "ssh", "host": "fw.test", "command": "cat /etc/version", "regex": r"([\d.]+)", **extra}
+    assert sources.detect({"detect": spec}, {}, ctx)["version"] == "2.8.1"
+    assert ctx.ssh.calls == [("fw.test", "cat /etc/version", sent)]
+
+
+def test_an_odd_ssh_user_name_is_refused():
+    ctx = Ctx()
+    ctx.ssh = UserSSH()
+    with pytest.raises(ValueError, match="not a user name"):
+        sources.detect({"detect": {"type": "ssh", "host": "h", "command": "c", "user": "a b;c"}}, {}, ctx)
+    assert ctx.ssh.calls == []
+
+
+def test_ssh_sessions_are_kept_apart_per_user(tmp_path):
+    pool = sources.SSHPool({}, str(tmp_path))
+    pool.clients[("h", None)], pool.clients[("h", "wood")] = "default", "wood"
+    assert pool._client("h") == "default" and pool._client("h", "wood") == "wood"
+
+
+def test_pfsense_preset_passes_the_items_user(load):
+    e = load("""
+        items:
+          - {name: Firewall, preset: pfsense, host: 192.0.2.1, user: wood}
+          - {name: Other, preset: pfsense, host: 192.0.2.2}
+    """)
+    assert e.config_error == ""
+    users = {it["name"]: it["detect"]["user"] for it in e.items}
+    assert users == {"Firewall": "wood", "Other": "{user}"}
