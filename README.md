@@ -201,6 +201,8 @@ What's Out of Date reads one file on the firewall, `/etc/version`, over SSH. The
 locked to that one command, so it cannot open a shell or change anything. The latest version comes from
 Netgate's public list of releases, so nothing on the firewall needs admin rights.
 
+Steps 1 to 7 are done in pfSense's web page.
+
 1. **Get the public key.** On the machine that runs What's Out of Date, open `config/ssh/id_ed25519.pub`
    in a text editor. It is one long line starting with `ssh-ed25519`. Copy the whole line. This is the
    public half of the key: it is safe to paste into other systems.
@@ -225,16 +227,21 @@ Netgate's public list of releases, so nothing on the firewall needs admin rights
 7. **Allow it to log in over SSH.** Under **Effective Privileges** click **Add**, pick
    **User - System: Shell account access**, and **Save**. Without this pfSense refuses the login. The
    lock from step 5 still applies, so the user gets the one command and no shell.
-8. **Add the firewall to What's Out of Date.** Under **Settings > Configuration**, add an item with the
-   firewall's address, then save:
+
+That is everything on the firewall. No firewall rule is needed when What's Out of Date sits on the LAN
+side and pfSense still has its default "allow LAN to any" rule. The last two steps are done in
+What's Out of Date's own web page, not in pfSense.
+
+8. **Tell What's Out of Date about the firewall.** In What's Out of Date, open **Settings >
+   Configuration** and add this line to the `items:` list, with your firewall's address, then save:
 
    ```yaml
    - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
    ```
 
    Use `preset: pfsense-plus` if the firewall runs pfSense Plus (versions like 26.07).
-9. **Check it.** Open the item on the dashboard and press **Re-check this item**. It should show the
-   installed version, such as 2.8.1, and the latest one.
+9. **Check it.** Still in What's Out of Date, open the new item on the dashboard and press **Re-check
+   this item**. It should show the installed version, such as 2.8.1, and the latest one.
 
 If it fails with a login error, do not keep retrying: after a few failed logins pfSense blocks the
 address for a while. Check that the key is on one line and that step 7 was saved.
@@ -248,12 +255,17 @@ Any user can ask, so make one with as few rights as Blue Iris allows. The passwo
 Blue Iris logs in with a one-time code worked out from it.
 
 1. **Check the web server is on.** In Blue Iris open **Settings** (the gear icon) and the **Web server**
-   tab. **Enabled** must be ticked. Note the port number shown there, usually 81.
-2. **Create the user.** Open the **Users** tab and add a user. Set the name to `wood` and choose a
-   password.
-3. **Take away what it does not need.** Leave **Administrator** unticked. If your version offers them,
-   also limit the user to the local network and untick access to cameras, clips and controls. Reading
-   the version needs none of them. Save the user.
+   tab. **Enabled** must be ticked. Note the port number shown there: 81 on a new install, but yours
+   may differ (8080, for example).
+2. **Create the user.** Open the **Users** tab and add a user. Set **Name** to `wood` and give it a
+   long random **Password**, such as one made by a password manager. You will paste it once in step 4
+   and never type it again.
+3. **Take away what it does not need.** Under **Privileges**, untick every box: **Administrator**,
+   **PTZ/control**, **Audio listen/talk**, **View clips**, **Create clips** and the rest. Reading the
+   version needs none of them. Under **Notifications**, untick the boxes too. Click **OK**.
+
+The remaining steps are done in What's Out of Date's own web page, not in Blue Iris.
+
 4. **Save the login in What's Out of Date.** Under **Settings > Secrets**, save two secrets: name
    `BLUEIRIS_USER` with the user name, and name `BLUEIRIS_PASSWORD` with the password. Saved here, they
    stay out of the configuration file.
