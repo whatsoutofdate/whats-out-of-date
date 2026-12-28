@@ -9,6 +9,11 @@ this file says so when they do.
   any signed-in user can now save an order for themselves with "Save for me". Admins also get "Save as the
   default for everyone", which is what Save did before. A personal order is kept in `data/users/<name>.yaml`
   and can be reset to the default.
+- **Hide groups from your own view**: in Reorder dashboard a signed-in user can hide groups they do not look
+  after. The list and the numbers then cover what they see, a line above the list says what is hidden, and
+  Show all brings everything back. It is a personal filter, not a restriction, and it changes nothing for
+  other users, digests or notifications.
+- `GET /api/items` now returns a `view` object beside `summary` and `items`, and accepts `?all=1`.
 - **Ignore and Remove ignore buttons**: an admin can dismiss a CVE for one item from the item's panel, giving
   a reason, and remove an ignore again. Ignores made this way are kept in a new file, `config/ignores.yaml`,
   by item id. `ignore_cves` written on an item still works and the two are combined. Removing a hand-written

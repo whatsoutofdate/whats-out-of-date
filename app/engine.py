@@ -625,6 +625,13 @@ class Engine:
         rows = self._list_items()
         return self.arrange(rows, view["groups"]) if view and view.get("groups") else rows
 
+    @staticmethod
+    def hidden_groups(view: dict) -> set:
+        """The groups a user chose to leave out of their own view. This is a filter the user sets and can
+        lift at any time, not a restriction: it must never be relied on to keep something from them."""
+        hidden = (view or {}).get("hidden")
+        return {str(g) for g in hidden} if isinstance(hidden, list) else set()
+
     def _list_items(self):
         rows = self.db.q("SELECT * FROM items WHERE active=1 ORDER BY position")
         counts = {}
@@ -670,8 +677,9 @@ class Engine:
         row["releases"] = self.db.q("SELECT * FROM releases WHERE item_id=? ORDER BY first_seen DESC LIMIT 20", (item_id,))
         return row
 
-    def summary(self):
-        everything = self.list_items()
+    def summary(self, rows: list = None):
+        """The dashboard's numbers, for every item or for the rows one user is shown."""
+        everything = self.list_items() if rows is None else rows
         items = [i for i in everything if not i["parent"]]      # the things you run
         parts = [i for i in everything if i["parent"]]          # what they are built on
         return {

@@ -10,9 +10,9 @@ chosen. Nothing in this file is a promise or a date.
 
 Roughly in this order.
 
-1. **A view per user.** Each signed-in user can order the dashboard for themselves (done), and later hide
-   groups they do not look after and pick a theme. The default order stays in `config.yaml`. The user's
-   choices are in `data/users/<name>.yaml`, which has room for `hidden:` and `theme:` beside `groups:`.
+1. **A view per user.** Each signed-in user can order the dashboard for themselves and hide groups they do
+   not look after (both done), and later pick a theme. The default order stays in `config.yaml`. The user's
+   choices are in `data/users/<name>.yaml`, as `groups:` and `hidden:`, with room for `theme:`.
 2. **Generated passwords.** When a setup guide asks you to create an account for WOOD on another system,
    WOOD offers a password for it, which you can replace with your own.
 3. **Themes.**
@@ -42,7 +42,11 @@ What it asks of code written now:
   when an item is renamed. Anything that stores a reference to an item should cope with one that no longer
   matches, and say so, as `ignores.yaml` and `settings.groups` already do.
 - **Counts must be able to follow the view.** The summary numbers are worked out from a list of items, so
-  that a shorter list gives matching numbers.
+  that a shorter list gives matching numbers. The personal filter already works this way: the server leaves
+  the hidden groups out of the list and counts what is left.
+- **The personal filter is not a starting point for this.** It is lifted by the user with `?all=1`, and a
+  hidden item can still be opened. A restriction would be a separate check, made before the filter, that
+  the user cannot lift.
 
 ### Notifications per user
 

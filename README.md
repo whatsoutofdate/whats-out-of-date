@@ -346,9 +346,20 @@ and items up and down with the arrows. Nothing is written until you save.
 - **Save as the default for everyone** is for admins. It rewrites only the `groups:` block in `config.yaml`:
   every other line and comment stays as it was.
 
-An order of your own can move things but never hide them: a group or item added later shows at the end. The
-digest, notifications and API keys always follow the default order. With login switched off there are no
-users, so the one Save button sets the default.
+A group or item added later shows at the end of an order of your own. The digest, notifications and API keys
+always follow the default order. With login switched off there are no users, so the one Save button sets the
+default.
+
+In the same place a signed-in user can press **Hide from my view** on a group they do not look after, then
+Save for me. The group leaves their list and the numbers at the top, and nobody else's. This is a filter, not
+a lock:
+
+- a line above the list always says how many items are hidden, in which groups, and whether any of them has
+  known CVEs, with a **Show all** button beside it;
+- a hidden item can still be opened by its link, and still appears in the digest and notifications;
+- it is the user's own choice, saved with their order in `data/users/<name>.yaml`.
+
+It does not stop a user from seeing anything. WOOD has no per-user restrictions.
 
 An item the list does not name comes after the named ones, so a new item appears at the end of its group
 until you place it. The list only sets the order: which group an item belongs to is still its own `group:`,

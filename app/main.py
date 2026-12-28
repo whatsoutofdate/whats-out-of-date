@@ -185,7 +185,8 @@ def me(request: Request):
     stored = any(u["name"].casefold() == who.name.casefold() and not u["fixed"] for u in auth.users())
     return {"name": who.name, "role": who.role, "via": who.via, "login": not auth.off,
             "can_change_password": who.via in ("session", "basic") and stored, "public_status": PUBLIC_STATUS,
-            "own_view": _has_view(who), "own_order": bool(_view(request).get("groups"))}
+            "own_view": _has_view(who), "own_order": bool(_view(request).get("groups")),
+            "hidden": sorted(engine.hidden_groups(_view(request)))}
 
 
 def _has_view(who) -> bool:
@@ -346,6 +347,11 @@ class Order(BaseModel):
     groups: list[GroupOrder]
 
 
+class MyView(BaseModel):
+    groups: list[GroupOrder] | None = None     # None: use the default order
+    hidden: list[str] | None = None            # None: leave the hidden groups as they are
+
+
 def _named_order(body: Order) -> list:
     """The order a page sent, as (group, [item names]). Items arrive by id and are stored by name, or by id
     when two items share a name."""
@@ -364,13 +370,17 @@ def _named_order(body: Order) -> list:
 
 
 @app.put("/api/me/order")
-def my_order(body: Order, request: Request):
-    """Save the dashboard's order for the signed-in user only. The default in config.yaml is not touched."""
+def my_order(body: MyView, request: Request):
+    """Save the signed-in user's own view: the order of the dashboard and the groups they leave out of
+    it. The default in config.yaml is not touched."""
     who = request.state.who
     if not _has_view(who):
         raise HTTPException(400, "Only a signed-in user has a view of their own.")
     view = _view(request)
-    view["groups"] = [{g: listed} for g, listed in _named_order(body)]
+    view["groups"] = [{g: listed} for g, listed in _named_order(Order(groups=body.groups))] if body.groups is not None else None
+    if body.hidden is not None:
+        real = {str(it.get("group", "Other")) for it in engine.items}
+        view["hidden"] = sorted({g for g in body.hidden if g in real})
     configfiles.save_view(engine.data_dir, who.name, view)
     return {"ok": True}
 
@@ -497,8 +507,20 @@ def healthz():
 
 
 @app.get("/api/items")
-def items(request: Request):
-    return {"summary": engine.summary(), "items": engine.list_items(_view(request))}
+def items(request: Request, all: bool = False):
+    """The items in this user's order, without the groups they chose to hide unless `all` is set. The
+    numbers in `summary` are for the rows returned, and `view` says what was left out."""
+    view = _view(request)
+    rows = engine.list_items(view)
+    hidden = engine.hidden_groups(view)
+    left_out = [r for r in rows if r["grp"] in hidden]
+    shown = rows if all else [r for r in rows if r["grp"] not in hidden]
+    return {"summary": engine.summary(shown), "items": shown,
+            "view": {"all": all, "total": sum(not r["parent"] for r in rows),
+                     "hidden_groups": sorted({r["grp"] for r in left_out}),
+                     "hidden_items": sum(not r["parent"] for r in left_out),
+                     "hidden_with_cves": sum(not r["parent"] and (r["cve"]["total"] > 0 or any(
+                         k["cve"]["total"] > 0 for k in left_out if k["parent"] == r["id"])) for r in left_out)}}
 
 
 @app.get("/api/items/{item_id}")

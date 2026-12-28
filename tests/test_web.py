@@ -78,7 +78,7 @@ def test_login_page_sets_a_session_cookie_and_logout_clears_it(web):
     assert c.get("/").status_code == 200 and c.get("/settings").status_code == 200
     assert c.get("/api/me").json() == {"name": "admin", "role": "admin", "via": "session", "login": True,
                                        "can_change_password": True, "public_status": False,
-                                       "own_view": True, "own_order": False}
+                                       "own_view": True, "own_order": False, "hidden": []}
     assert c.post("/api/logout", headers=H).status_code == 200
     assert c.get("/api/items").status_code == 401
 
@@ -552,3 +552,40 @@ def test_with_login_off_there_is_no_personal_order(web, tmp_path):
     both = {"groups": [{"group": "Apps", "items": ["wiki"]}, {"group": "Net", "items": ["switch", "router"]}]}
     assert c.put("/api/config/order", headers=H, json=both).status_code == 200            # the default, as before
     assert _ids(c) == ["wiki", "switch", "router", "router--os"]
+
+
+def test_a_user_can_hide_groups_from_their_own_view_and_always_get_them_back(web, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(THREE)
+    main, client, password = web()
+    admin = signed_in(client, "admin", password)
+    assert admin.post("/api/users", headers=H, json={"name": "vera", "password": "a long enough pass", "role": "viewer"}).status_code == 200
+    vera = signed_in(client, "vera", "a long enough pass")
+    main.engine.db.x("INSERT INTO cves(item_id,cve_id,version,severity,kev) VALUES('router--os','CVE-2020-1','1','HIGH',0)")
+
+    r = vera.put("/api/me/order", headers=H, json={"hidden": ["Net", "No such group"]})
+    assert r.status_code == 200
+    me = vera.get("/api/me").json()
+    assert me["hidden"] == ["Net"] and me["own_order"] is False                 # hiding is not reordering
+
+    got = vera.get("/api/items").json()
+    assert [i["id"] for i in got["items"]] == ["wiki"] and got["summary"]["total"] == 1 and got["summary"]["components"] == 0
+    assert got["view"] == {"all": False, "total": 3, "hidden_groups": ["Net"], "hidden_items": 2, "hidden_with_cves": 1}
+    everything = vera.get("/api/items?all=1").json()                            # one click away, never out of reach
+    assert [i["id"] for i in everything["items"]] == ["router", "router--os", "switch", "wiki"]
+    assert everything["summary"]["total"] == 3 and everything["view"]["all"] is True
+    assert vera.get("/api/items/router").status_code == 200                     # a filter, not a restriction
+
+    assert _ids(admin) == ["router", "router--os", "switch", "wiki"]            # nobody else is affected
+    assert admin.get("/api/items").json()["view"]["hidden_items"] == 0
+    assert main.engine.summary()["total"] == 3                                  # digests and the status API count everything
+
+    # saving an order keeps the hidden groups unless told otherwise, and resetting the order keeps them too
+    order = {"groups": [{"group": "Apps", "items": ["wiki"]}, {"group": "Net", "items": ["switch", "router"]}]}
+    assert vera.put("/api/me/order", headers=H, json=order).status_code == 200
+    assert vera.get("/api/me").json()["hidden"] == ["Net"] and _ids(vera) == ["wiki"]
+    assert vera.delete("/api/me/order", headers=H).status_code == 200
+    assert vera.get("/api/me").json() == {**me, "own_order": False}
+    assert vera.put("/api/me/order", headers=H, json={"hidden": []}).status_code == 200
+    assert _ids(vera) == ["router", "router--os", "switch", "wiki"]
+    assert not (tmp_path / "data" / "users" / "vera.yaml").exists()
