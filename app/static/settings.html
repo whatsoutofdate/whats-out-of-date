@@ -207,7 +207,7 @@ function once(id, html) { const el = $(id); el.innerHTML = html; el.classList.to
 const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
 
 // ---- tabs
-const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["users", "Users", true], ["keys", "API keys", true], ["account", "Password", false]];
+const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["users", "Users", true], ["keys", "API keys", true], ["account", "Change password", false]];
 function show(name) {
   if (name !== "config" && !leaveEditor()) return;
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "s-" + name));

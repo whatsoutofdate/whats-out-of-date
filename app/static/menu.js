@@ -61,7 +61,7 @@ body.viewer #menu .adminonly{display:none}
     <button class="checknow primary">Check now</button>
     <div class="grow"></div>
     <details data-section="user"><summary id="menuUser">Account</summary>
-      <a href="settings#account" data-kind="settings" data-key="account">Password</a>
+      <a href="settings#account" data-kind="settings" data-key="account">Change password</a>
       <a href="login" data-kind="signout" data-key="" id="menuSignOut">Sign out</a></details>`;
   document.body.prepend(menu, shade, bar);
 
