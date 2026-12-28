@@ -11,6 +11,8 @@ this file says so when they do.
   of running `pfSense-upgrade -c` on the firewall, so the account no longer needs to be in the admins group
   and its key can be locked to `cat /etc/version`. New `pfsense-plus` preset for pfSense Plus. See "pfSense,
   step by step" in the README.
+- **SSH public key on the Settings page**, with a Copy button, so setting up a host no longer means finding
+  `id_ed25519.pub` on the server.
 - **Install scripts for the probes:** `host-scripts/install-proxmox-node.sh` and `install-linux-host.sh` set up
   the `wood` user, the two scripts, the sudo rule and the restricted key; `uninstall.sh` removes them again.
   They are written to be read before they are run: one command per line, each with a comment.

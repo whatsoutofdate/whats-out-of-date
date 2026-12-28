@@ -356,3 +356,30 @@ def test_behind_a_trusted_proxy_the_visitor_address_is_used(web):
     # nothing usable in the header
     assert main._client(FakeRequest("192.168.0.5")) == "192.168.0.5"
     assert main._client(FakeRequest("192.168.0.5", "garbage")) == "192.168.0.5"
+
+
+def _write_key(path):
+    """A fresh ed25519 key pair in OpenSSH form; returns the public line ssh-keygen would have written."""
+    from cryptography.hazmat.primitives import serialization as ser
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key = Ed25519PrivateKey.generate()
+    path.write_bytes(key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.OpenSSH, ser.NoEncryption()))
+    return key.public_key().public_bytes(ser.Encoding.OpenSSH, ser.PublicFormat.OpenSSH).decode()
+
+
+def test_settings_show_the_public_key_and_never_the_private_one(web, tmp_path, monkeypatch):
+    from app import sources
+    key_file = tmp_path / "id_ed25519"
+    monkeypatch.setattr(sources, "KEY_FILE", str(key_file))
+    main, client, password = web()
+    c = client()
+    assert c.post("/api/login", headers=H, json={"user": "admin", "password": password}).status_code == 200
+    r = c.get("/api/config/ssh-key", headers=H)
+    assert r.status_code == 404 and "there is no SSH key yet" in r.json()["detail"]
+    public = _write_key(key_file)
+    r = c.get("/api/config/ssh-key", headers=H)
+    assert r.json() == {"key": public + " wood"}
+    assert "PRIVATE" not in r.text
+    key_file.write_text("not a key")
+    assert c.get("/api/config/ssh-key", headers=H).status_code == 404
+    assert client().get("/api/config/ssh-key", headers=H).status_code == 401      # signed out

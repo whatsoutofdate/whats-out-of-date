@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from . import auth as authmod
-from . import configfiles, notify, vuln
+from . import configfiles, notify, sources, vuln
 from .auth import Auth
 from .engine import Engine, short
 from .util import env_names
@@ -306,6 +306,15 @@ def config_file(name: str):
         return {"name": name, "text": files.read(name)}
     except ValueError as e:
         raise _bad(e)
+
+
+@app.get("/api/config/ssh-key")
+def ssh_public_key():
+    """The public key to put on hosts that are read over SSH. The private key never leaves the server."""
+    try:
+        return {"key": sources.public_key(engine.ssh_cfg.get("key_file") or "")}
+    except ValueError as e:
+        raise HTTPException(404, str(e))
 
 
 @app.post("/api/config/validate")

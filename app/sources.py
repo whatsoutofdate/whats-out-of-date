@@ -15,6 +15,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 SELF_REPO = "whatsoutofdate/whats-out-of-date"
 UA = {"User-Agent": "whats-out-of-date/1.0 (homelab version monitor)"}
 VERSION_TAG = re.compile(r"^v?\d+(\.\d+)+")
+KEY_FILE = "/config/ssh/id_ed25519"   # the private key; ssh.key_file in the configuration overrides it
 
 
 class Ctx:
@@ -64,7 +65,7 @@ class SSHPool:
         if host in self.clients:
             return self.clients[host]
         spec = self._spec(host)
-        key_file = spec.get("key_file", "/config/ssh/id_ed25519")
+        key_file = spec.get("key_file", KEY_FILE)
         if not os.path.exists(key_file):
             raise RuntimeError(f"SSH key {key_file} not found")
         open(self.known, "a").close()
@@ -98,6 +99,21 @@ class SSHPool:
             except Exception:
                 pass
         self.clients = {}
+
+
+def public_key(key_file: str = "") -> str:
+    """The public half of the SSH key, as the one line that goes into authorized_keys on a host.
+    Worked out from the private key itself, so it is always the key that is really used."""
+    import paramiko
+
+    key_file = key_file or KEY_FILE
+    if not os.path.exists(key_file):
+        raise ValueError(f"there is no SSH key yet: {key_file} does not exist")
+    try:
+        key = paramiko.PKey.from_path(key_file)
+    except Exception as e:
+        raise ValueError(f"{key_file} could not be read as an SSH key ({e})") from None
+    return f"{key.get_name()} {key.get_base64()} wood"
 
 
 def _pick(spec, text, loader):

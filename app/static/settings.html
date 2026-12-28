@@ -126,6 +126,15 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     </div>
     <div class="msg" id="cfgMsg" role="status"></div>
   </div>
+  <div class="card">
+    <h2>SSH public key</h2>
+    <p>Hosts that are read over SSH need this line in their list of allowed keys. It is the public half of the key, so it is safe to copy and paste; the private half never leaves this server. The setup steps in the README say where it goes on each kind of host.</p>
+    <textarea id="sshKey" class="mono" readonly rows="3" spellcheck="false" style="width:100%;resize:vertical" aria-label="SSH public key"></textarea>
+    <div class="row mid" style="margin-top:10px">
+      <button id="sshCopy">Copy</button>
+      <div class="msg" id="sshMsg" role="status" style="margin:0"></div>
+    </div>
+  </div>
 </section>
 
 <section id="s-secrets">
@@ -265,7 +274,19 @@ function paint() {
 }
 function syncScroll() { $("#paint").scrollTop = $("#editor").scrollTop; $("#paint").scrollLeft = $("#editor").scrollLeft; }
 $("#editor").addEventListener("scroll", syncScroll);
+async function loadSshKey() {
+  try { $("#sshKey").value = (await api("api/config/ssh-key")).key; $("#sshCopy").disabled = false; }
+  catch (e) { $("#sshKey").value = ""; $("#sshCopy").disabled = true; say("#sshMsg", e.message, "bad"); }
+}
+$("#sshCopy").onclick = async () => {
+  const box = $("#sshKey");
+  box.select();
+  try { await navigator.clipboard.writeText(box.value); say("#sshMsg", "Copied.", "ok"); }
+  catch (e) { say("#sshMsg", "Select the line above and copy it by hand: this browser blocked the Copy button.", "bad"); }
+};
+
 async function loadFiles(keep) {
+  loadSshKey();
   const c = await api("api/config");
   $("#roBanner").style.display = c.writable ? "none" : "";
   $("#save").disabled = !c.writable;

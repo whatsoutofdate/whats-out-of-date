@@ -121,7 +121,9 @@ tokens, so give the admin role, and admin API keys, only to people and tools you
 
 ## Read-only SSH user
 
-Items detected over SSH log in as `wood` with `config/ssh/id_ed25519.pub`. Host keys are pinned on first
+Items detected over SSH log in as `wood` with the key in `config/ssh/`. Its public half, the line to put
+on each host, is shown with a Copy button under **Settings > Configuration**; the same line is in the file
+`config/ssh/id_ed25519.pub`. Host keys are pinned on first
 contact in `data/known_hosts`; a changed key is refused until you delete that host's line.
 
 | Host | Setup | Notes |
@@ -201,11 +203,12 @@ What's Out of Date reads one file on the firewall, `/etc/version`, over SSH. The
 locked to that one command, so it cannot open a shell or change anything. The latest version comes from
 Netgate's public list of releases, so nothing on the firewall needs admin rights.
 
-Steps 1 to 7 are done in pfSense's web page.
+1. **Get the public key.** In What's Out of Date, open **Settings > Configuration**. Under **SSH public
+   key** there is one long line starting with `ssh-ed25519`. Press **Copy**. This is the public half of
+   the key: it is safe to paste into other systems.
 
-1. **Get the public key.** On the machine that runs What's Out of Date, open `config/ssh/id_ed25519.pub`
-   in a text editor. It is one long line starting with `ssh-ed25519`. Copy the whole line. This is the
-   public half of the key: it is safe to paste into other systems.
+Steps 2 to 7 are done in pfSense's web page.
+
 2. **Turn on SSH.** In pfSense go to **System > Advanced > Admin Access**. Under **Secure Shell**, tick
    **Enable Secure Shell** and set **SSHd Key Only** to **Public Key Only**, then **Save**. With that
    setting nobody can log in over SSH with a password, which matters in step 4. If you log in to the
