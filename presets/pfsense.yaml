@@ -1,5 +1,7 @@
-# pfSense. Over SSH, the latest version comes from pfSense's own update check, which needs an account in the
-# admins group.
+# pfSense. The installed version is read over SSH from /etc/version, which any account may read, so the
+# key can be locked to that one command (see "pfSense" in the README). The latest version comes from
+# Netgate's own table of releases (the newest row that has a release date), so nothing on the firewall
+# needs admin rights.
 pfsense:
   detect:
     type: ssh
@@ -7,11 +9,26 @@ pfsense:
     command: cat /etc/version
     regex: '([\d.]+)'
   latest:
-    type: ssh
-    host: '{host}'
-    command: pfSense-upgrade -c 2>&1
-    regex: '([\d.]+)\S* version of pfSense is available'
-    uptodate_regex: up to date
+    type: http
+    url: 'https://docs.netgate.com/pfsense/en/latest/releases/versions.html'
+    regex: '<td><p>(?:<a [^>]*><span[^>]*>)?(\d\.\d+\.\d+)(?:</span></a>)?</p></td>\s*<td><p><img[^>]*></p></td>\s*<td><p>\d{4}-\d{2}-\d{2}</p>'
+    date_regex: '<td><p>(?:<a [^>]*><span[^>]*>)?(?:\d\.\d+\.\d+)(?:</span></a>)?</p></td>\s*<td><p><img[^>]*></p></td>\s*<td><p>(\d{4}-\d{2}-\d{2})</p>'
     link: 'https://docs.netgate.com/pfsense/en/latest/releases/'
   cve:
   - nvd: 'cpe:2.3:a:netgate:pfsense:{version}:*:*:*:*:*:*:*'
+
+# pfSense Plus, Netgate's own edition, which numbers its releases by year and month (26.07.1).
+pfsense-plus:
+  detect:
+    type: ssh
+    host: '{host}'
+    command: cat /etc/version
+    regex: '([\d.]+)'
+  latest:
+    type: http
+    url: 'https://docs.netgate.com/pfsense/en/latest/releases/versions.html'
+    regex: '<td><p>(?:<a [^>]*><span[^>]*>)?(\d\d\.\d\d(?:\.\d+)?)(?:</span></a>)?</p></td>\s*<td><p><img[^>]*></p></td>\s*<td><p>\d{4}-\d{2}-\d{2}</p>'
+    date_regex: '<td><p>(?:<a [^>]*><span[^>]*>)?(?:\d\d\.\d\d(?:\.\d+)?)(?:</span></a>)?</p></td>\s*<td><p><img[^>]*></p></td>\s*<td><p>(\d{4}-\d{2}-\d{2})</p>'
+    link: 'https://docs.netgate.com/pfsense/en/latest/releases/'
+  cve:
+  - nvd: 'cpe:2.3:a:netgate:pfsense_plus:{version}:*:*:*:*:*:*:*'

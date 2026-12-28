@@ -5,6 +5,12 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Blue Iris**: new `blueiris` preset and detect type. The installed version is read from Blue Iris's own
+  web server with a limited Blue Iris user, no Home Assistant needed. See "Blue Iris, step by step" in the README.
+- **pfSense**: the `pfsense` preset now takes the latest version from Netgate's public release table instead
+  of running `pfSense-upgrade -c` on the firewall, so the account no longer needs to be in the admins group
+  and its key can be locked to `cat /etc/version`. New `pfsense-plus` preset for pfSense Plus. See "pfSense,
+  step by step" in the README.
 - **Install scripts for the probes:** `host-scripts/install-proxmox-node.sh` and `install-linux-host.sh` set up
   the `wood` user, the two scripts, the sudo rule and the restricted key; `uninstall.sh` removes them again.
   They are written to be read before they are run: one command per line, each with a comment.

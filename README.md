@@ -128,7 +128,7 @@ contact in `data/known_hosts`; a changed key is refused until you delete that ho
 |---|---|---|
 | Proxmox nodes, Pi-hole LXCs, Ubuntu | `adduser --disabled-password wood`, put the public key in `~wood/.ssh/authorized_keys` | No sudo needed for `pveversion`, `apt-cache policy`, `pihole -v` |
 | Docker hosts | as above, plus a sudoers line: `wood ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker image inspect *` and `docker: "sudo -n /usr/bin/docker"` on the item | Avoids adding the user to the `docker` group, which is root-equivalent. Enough for `preset: docker`; for `components` in containers use the locked-down probe below |
-| pfSense | System > User Manager: user with the key and the "User - System: Shell account access" privilege | `pfSense-upgrade -c` (latest version) needs an admin-group user; without it the installed version and CVEs still work |
+| pfSense | A user whose key can only read the version file: see [pfSense, step by step](#pfsense-step-by-step) | Needs no admin rights |
 | Synology DSM | SSH only admits members of `administrators`; use a dedicated account and set `ssh.hosts.<ip>.user` | Only reads `/etc.defaults/VERSION` |
 
 ## Proxmox nodes: one locked-down command
@@ -195,6 +195,89 @@ ik-llama:
   latest: {type: github_commits, repo: ikawrakow/ik_llama.cpp, branch: main}
 ```
 
+## pfSense, step by step
+
+What's Out of Date reads one file on the firewall, `/etc/version`, over SSH. The key it logs in with is
+locked to that one command, so it cannot open a shell or change anything. The latest version comes from
+Netgate's public list of releases, so nothing on the firewall needs admin rights.
+
+1. **Get the public key.** On the machine that runs What's Out of Date, open `config/ssh/id_ed25519.pub`
+   in a text editor. It is one long line starting with `ssh-ed25519`. Copy the whole line. This is the
+   public half of the key: it is safe to paste into other systems.
+2. **Turn on SSH.** In pfSense go to **System > Advanced > Admin Access**. Under **Secure Shell**, tick
+   **Enable Secure Shell** and set **SSHd Key Only** to **Public Key Only**, then **Save**. With that
+   setting nobody can log in over SSH with a password, which matters in step 4. If you log in to the
+   firewall over SSH with a password yourself, add your own key to your own user first.
+3. **Create the user.** Go to **System > User Manager** and click **Add**. Set **Username** to `wood`.
+4. **Give it a password you will not use.** pfSense insists on one. Type a long random password and do
+   not keep it: this user only ever logs in with the key.
+5. **Paste the key, with the lock in front.** In **Authorized SSH Keys**, type the text below, then a
+   space, then paste the line from step 1, all on one line:
+
+   ```
+   command="cat /etc/version",restrict
+   ```
+
+   The finished line looks like `command="cat /etc/version",restrict ssh-ed25519 AAAA... wood`.
+   `command=` means that whatever this key asks for, the firewall runs `cat /etc/version` (print the
+   version file) and nothing else. `restrict` switches off everything else SSH can do, such as tunnels.
+6. **Save**, then open the user again with the pencil icon.
+7. **Allow it to log in over SSH.** Under **Effective Privileges** click **Add**, pick
+   **User - System: Shell account access**, and **Save**. Without this pfSense refuses the login. The
+   lock from step 5 still applies, so the user gets the one command and no shell.
+8. **Add the firewall to What's Out of Date.** Under **Settings > Configuration**, add an item with the
+   firewall's address, then save:
+
+   ```yaml
+   - {name: pfSense, group: Network, preset: pfsense, host: 192.168.0.1}
+   ```
+
+   Use `preset: pfsense-plus` if the firewall runs pfSense Plus (versions like 26.07).
+9. **Check it.** Open the item on the dashboard and press **Re-check this item**. It should show the
+   installed version, such as 2.8.1, and the latest one.
+
+If it fails with a login error, do not keep retrying: after a few failed logins pfSense blocks the
+address for a while. Check that the key is on one line and that step 7 was saved.
+
+To undo all of this, delete the `wood` user in **System > User Manager**.
+
+## Blue Iris, step by step
+
+What's Out of Date asks Blue Iris's own web server which version it is, logging in as a Blue Iris user.
+Any user can ask, so make one with as few rights as Blue Iris allows. The password itself is never sent:
+Blue Iris logs in with a one-time code worked out from it.
+
+1. **Check the web server is on.** In Blue Iris open **Settings** (the gear icon) and the **Web server**
+   tab. **Enabled** must be ticked. Note the port number shown there, usually 81.
+2. **Create the user.** Open the **Users** tab and add a user. Set the name to `wood` and choose a
+   password.
+3. **Take away what it does not need.** Leave **Administrator** unticked. If your version offers them,
+   also limit the user to the local network and untick access to cameras, clips and controls. Reading
+   the version needs none of them. Save the user.
+4. **Save the login in What's Out of Date.** Under **Settings > Secrets**, save two secrets: name
+   `BLUEIRIS_USER` with the user name, and name `BLUEIRIS_PASSWORD` with the password. Saved here, they
+   stay out of the configuration file.
+5. **Add Blue Iris as an item.** Under **Settings > Configuration**, add this with the address of the
+   Blue Iris PC and the port from step 1, then save:
+
+   ```yaml
+   - name: Blue Iris
+     group: Home
+     preset: blueiris
+     url: "http://192.168.0.30:81"
+     username: "${BLUEIRIS_USER}"
+     password: "${BLUEIRIS_PASSWORD}"
+   ```
+
+   Use the PC's own address here, not an address that goes through a reverse proxy with its own login.
+6. **Check it.** Open the item on the dashboard and press **Re-check this item**. It should show the
+   installed version, such as 6.1.9.3, and the latest one from the vendor's change log.
+
+"Blue Iris refused the login" means the name or password does not match the user from step 2. "Not a
+Blue Iris web server" means the address or port is wrong.
+
+To undo all of this, delete the user in Blue Iris and the two secrets.
+
 Do not point SSH items at a host until its account exists: repeated failed logins can trip
 sshguard (pfSense) or auto-block (Synology) against its address.
 
@@ -223,7 +306,8 @@ A preset is a named recipe for one product: how to read its installed version, w
 release, and which CVE feed matches it. The built-in ones are the YAML files in [`presets/`](presets):
 
 `plex` `homeassistant` `frigate` `unifi` `openwebui` `ollama` `npm` `mealie` (HTTP) ·
-`pihole` `proxmox` `pfsense` `dsm` `php` `nginx` `ubuntu` (SSH) · `docker` (any container) · `manual` ·
+`blueiris` (its own web login) ·
+`pihole` `proxmox` `pfsense` `pfsense-plus` `dsm` `php` `nginx` `ubuntu` (SSH) · `docker` (any container) · `manual` ·
 `ha-update` `ha-device` (from Home Assistant) ·
 `proxmox-probe` `pihole-probe` `pihole-docker-probe` `frigate-probe` `ubuntu-probe` (through the host scripts).
 
@@ -259,6 +343,7 @@ Custom items take three optional blocks:
 detect: {type: http, url: ..., json: "a.b[2].c" | regex: "v([\\d.]+)", headers: {...}}
         {type: ssh, host: ..., command: ..., regex: ...}
         {type: docker, host: ..., container: ...}        {type: manual}
+        {type: blueiris, url: ..., username: ..., password: ...}
 latest: {type: github_release, repo: owner/name}         {type: github_tags, repo: ...}
         {type: endoflife, product: php}                  # latest within the installed branch + EOL date
         {type: http, url: ..., json: ..., date_json: ...}

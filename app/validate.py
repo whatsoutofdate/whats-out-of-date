@@ -6,7 +6,8 @@ would fail later with a less helpful message, so a configuration that works toda
 import difflib
 import re
 
-DETECT = {"manual": [], "http": ["url"], "ssh": ["host", "command"], "docker": ["host", "container"], "ha": [], "self": []}
+DETECT = {"manual": [], "http": ["url"], "ssh": ["host", "command"], "docker": ["host", "container"], "ha": [], "self": [],
+          "blueiris": ["url", "username", "password"]}
 LATEST = {"none": [], "github_release": ["repo"], "github_tags": ["repo"], "github_commits": ["repo"],
           "endoflife": ["product"], "http": ["url"], "ssh": ["host", "command"], "ha": ["entity"], "fixed": ["version"], "pypi": ["package"], "self": []}
 PLACEHOLDER = re.compile(r"\{(\w+)\}")

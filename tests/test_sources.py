@@ -121,3 +121,86 @@ def test_the_app_reads_its_own_versions_without_any_host(monkeypatch):
         detect({"detect": {"type": "self"}}, {}, None)
     with pytest.raises(ValueError, match="not installed"):
         one("no-such-package-here")
+
+
+# ---------------------------------------------------------------- Blue Iris and pfSense
+
+class FakeBlueIris:
+    """Blue Iris's /json endpoint: hands out a session, then accepts md5("user:session:password")."""
+    def __init__(self, user="wood", password="s3cret", version="6.1.9.3", reply=None):
+        self.user, self.password, self.version, self.reply, self.calls = user, password, version, reply, []
+
+    def post(self, url, json=None, **kw):
+        import hashlib
+        self.calls.append((url, json))
+        body = self.reply
+        if body is None:
+            good = hashlib.md5(f"{self.user}:abc123:{self.password}".encode()).hexdigest()
+            if json == {"cmd": "login"}:
+                body = {"result": "fail", "session": "abc123"}
+            elif json.get("cmd") == "login" and json.get("response") == good:
+                body = {"result": "success", "session": "abc123", "data": {"version": self.version, "admin": False}}
+            else:
+                body = {"result": "fail" if json.get("cmd") == "login" else "success"}
+
+        class Reply:
+            def raise_for_status(self): pass
+            def json(self): return body
+        return Reply()
+
+
+BI_SPEC = {"type": "blueiris", "url": "http://bi.test:81/", "username": "wood", "password": "s3cret"}
+
+
+def test_blueiris_logs_in_reads_the_version_and_logs_out(monkeypatch):
+    server = FakeBlueIris()
+    monkeypatch.setattr(sources.requests, "post", server.post)
+    assert sources.detect({"detect": BI_SPEC}, {}, None) == {"version": "6.1.9.3", "mode": "version"}
+    assert [url for url, _ in server.calls] == ["http://bi.test:81/json"] * 3
+    assert server.calls[-1][1] == {"cmd": "logout", "session": "abc123"}
+    assert "s3cret" not in str(server.calls)      # only the hash of the password is sent
+
+
+def test_blueiris_wrong_password_says_so_and_still_logs_out(monkeypatch):
+    server = FakeBlueIris(password="other")
+    monkeypatch.setattr(sources.requests, "post", server.post)
+    with pytest.raises(ValueError, match="refused the login"):
+        sources.detect({"detect": BI_SPEC}, {}, None)
+    assert server.calls[-1][1]["cmd"] == "logout"
+
+
+@pytest.mark.parametrize("reply, message", [({}, "gave no session"), ([1], "not a Blue Iris web server")])
+def test_blueiris_wrong_address_is_explained(monkeypatch, reply, message):
+    monkeypatch.setattr(sources.requests, "post", FakeBlueIris(reply=reply).post)
+    with pytest.raises(ValueError, match=message):
+        sources.detect({"detect": BI_SPEC}, {}, None)
+
+
+def test_blueiris_preset_needs_the_login_on_the_item(load):
+    e = load("""
+        items:
+          - {name: Blue Iris, preset: blueiris, url: "http://bi.test:81"}
+    """)
+    assert "needs `password`, `username` set on the item" in e.config_error
+    e = load("""
+        items:
+          - {name: Blue Iris, preset: blueiris, url: "http://bi.test:81", username: wood, password: s3cret}
+    """)
+    assert e.config_error == ""
+
+
+def _row(version, released, link=True):
+    name = f'<a class="reference internal" href="x.html"><span class="doc">{version}</span></a>' if link else version
+    return (f'<tr class="row-even"><td><p>{name}</p></td>\n<td><p><img alt="fa-check" src="../_images/fa-check.png" /></p></td>\n'
+            f'<td><p>{released}</p></td>\n<td><p>24.8</p></td>\n</tr>\n')
+
+
+@pytest.mark.parametrize("preset, version", [("pfsense", "2.9.2"), ("pfsense-plus", "26.07.2")])
+def test_pfsense_latest_is_the_newest_released_row_of_its_edition(preset, version):
+    from app.presets import load_presets
+    page = (_row("26.10", "TBD", link=False) + _row("26.07.2", "2026-11-19") + _row("26.07.1", "2026-11-17")
+            + _row("3.0.0", "TBD", link=False) + _row("2.9.2", "2026-11-19") + _row("2.9.1", "2026-11-17"))
+    spec = load_presets()[preset]["latest"]
+    assert sources._pick(spec, page, None) == version
+    import re
+    assert re.search(spec["date_regex"], page, re.M | re.S).group(1) == "2026-11-19"

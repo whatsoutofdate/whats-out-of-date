@@ -1,4 +1,5 @@
 """Where versions come from: installed (detect) and upstream (latest)."""
+import hashlib
 import os
 import re
 import threading
@@ -154,9 +155,47 @@ def detect(item: dict, row: dict, ctx: Ctx) -> dict:
         return {"version": str(value), "mode": "version"}
     if kind == "docker":
         return _detect_docker(item, spec, ctx)
+    if kind == "blueiris":
+        return {"version": _blueiris_version(spec), "mode": "version"}
     if kind == "self":
         return _detect_self(spec)
     raise ValueError(f"unknown detect type {kind!r}")
+
+
+def _blueiris_version(spec: dict) -> str:
+    """Ask Blue Iris's own web server which version it is, logging in the way its web page does: the
+    server hands out a session, and the answer is an MD5 of "user:session:password", so the password
+    itself is never sent. Any Blue Iris user will do; it does not need to be an administrator."""
+    url = spec["url"].rstrip("/") + "/json"
+
+    def call(body):
+        r = requests.post(url, json=body, headers=UA, timeout=spec.get("timeout", 15), verify=spec.get("verify", False))
+        r.raise_for_status()
+        try:
+            reply = r.json()
+        except ValueError:
+            reply = None
+        if not isinstance(reply, dict):
+            raise ValueError("not a Blue Iris web server: check the address and port")
+        return reply
+
+    session = call({"cmd": "login"}).get("session")
+    if not session:
+        raise ValueError("Blue Iris gave no session: check the address and port of its web server")
+    answer = hashlib.md5(f"{spec['username']}:{session}:{spec['password']}".encode()).hexdigest()
+    reply = call({"cmd": "login", "session": session, "response": answer})
+    try:
+        if reply.get("result") != "success":
+            raise ValueError("Blue Iris refused the login: check the user name and password")
+        version = (reply.get("data") or {}).get("version")
+        if not version:
+            raise ValueError("Blue Iris logged in but reported no version")
+        return str(version)
+    finally:
+        try:   # do not leave the session open on the server
+            call({"cmd": "logout", "session": session})
+        except Exception:
+            pass
 
 
 def _detect_self(spec: dict) -> dict:
