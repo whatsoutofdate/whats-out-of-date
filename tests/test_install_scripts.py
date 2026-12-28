@@ -1,5 +1,6 @@
 """The install scripts are meant to be read by someone who does not write shell: one plain command
 per line, a comment above every step, and the same paths the probe scripts and the README use."""
+import ast
 import os
 import re
 import shutil
@@ -114,15 +115,18 @@ def test_which_user_names_the_scripts_accept(name, accepted):
 
 
 def test_the_setup_script_fetches_only_files_the_server_hands_out():
-    from app import main
+    # read from the source: importing the app here would start it on the real /data folder
+    source = (SCRIPTS.parent / "app" / "main.py").read_text(encoding="utf-8")
+    served = ast.literal_eval(re.search(r"^INSTALL_FILES = (\(.*?\))$", source, re.M | re.S).group(1))
     text = (SCRIPTS / "wood-setup.sh").read_text(encoding="utf-8")
     fetched = re.findall(r'curl -f -sS -o (\S+) "\$server/install/(\S+)"', text)
     downloads = [line for _, line in commands("wood-setup.sh") if line.lstrip().startswith("curl ")]
     assert len(fetched) == len(downloads) == 7                      # every download has this one form
     for saved, name in fetched:
-        assert name in main.INSTALL_FILES + ("key.pub",)
+        assert name in served + ("key.pub",)
         assert saved == ("id_ed25519.pub" if name == "key.pub" else name)
-    for name in main.INSTALL_FILES:
+    assert len(served) == 7
+    for name in served:
         assert (SCRIPTS / name).is_file()
     assert 'sh install-proxmox-node.sh "$user"\n' in text and 'sh install-linux-host.sh "$user"\n' in text
 
