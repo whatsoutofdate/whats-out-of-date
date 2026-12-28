@@ -337,9 +337,18 @@ settings:
     - Media
 ```
 
-You do not have to write this by hand. An admin can open **Settings > Reorder dashboard** in the menu, move groups and
-items up and down with the arrows, and press **Save order**. Nothing is written until Save, and Save rewrites
-only the `groups:` block in `config.yaml`: every other line and comment stays as it was.
+You do not have to write this by hand. Open **Reorder dashboard** under your name in the menu and move groups
+and items up and down with the arrows. Nothing is written until you save.
+
+- **Save for me** keeps the order for you alone. Any signed-in user can do this, viewers included. It is
+  stored in `data/users/<name>.yaml`, which WOOD writes and you do not edit. From then on you see your own
+  order, whatever `settings.groups` says. **Reset to the default order** goes back.
+- **Save as the default for everyone** is for admins. It rewrites only the `groups:` block in `config.yaml`:
+  every other line and comment stays as it was.
+
+An order of your own can move things but never hide them: a group or item added later shows at the end. The
+digest, notifications and API keys always follow the default order. With login switched off there are no
+users, so the one Save button sets the default.
 
 An item the list does not name comes after the named ones, so a new item appears at the end of its group
 until you place it. The list only sets the order: which group an item belongs to is still its own `group:`,

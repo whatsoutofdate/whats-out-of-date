@@ -47,6 +47,7 @@ body.ordering tr.item{cursor:default}
 .mv button{padding:2px 9px;line-height:1.3;border-radius:6px;font-size:13px}
 .mv button:disabled{opacity:.3;cursor:default}
 body.ordering tr.item td:first-child b{display:inline-block;max-width:calc(100% - 84px);vertical-align:middle}
+@media (min-width:861px){body.ordering tr.item td:first-child{min-width:230px}}
 .filter{border-radius:999px;padding:5px 13px}
 .filter.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 input[type=search],input[type=text]{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
@@ -136,10 +137,12 @@ aside a,td a{color:var(--info);text-decoration:none}
     <input type="search" id="search" placeholder="Filter by name">
   </div>
   <div id="orderBar">
-    <span>Move groups and items with the arrows. Nothing is saved until you press Save.</span>
+    <span id="orderHelp">Move groups and items with the arrows. Nothing is saved until you press Save.</span>
     <div class="spacer"></div>
     <span id="orderMsg" role="alert"></span>
-    <button id="orderSave" class="primary">Save order</button>
+    <button id="orderMine" class="primary" hidden>Save for me</button>
+    <button id="orderSave" class="adminonly">Save order</button>
+    <button id="orderReset" hidden>Reset to the default order</button>
     <button id="orderCancel">Cancel</button>
   </div>
   <table>
@@ -401,7 +404,29 @@ $("#rows").addEventListener("click", e => {
   const tr = e.target.closest("tr.item"); if (tr && !e.target.closest("a")) openPanel(tr.dataset.id);
 });
 
-// ---- Edit order. The layout is kept here until Save, which writes settings.groups in config.yaml.
+// ---- Edit order. The layout is kept here until Save. A signed-in user saves it for themselves; an admin
+// can also save it as the default for everyone, which writes settings.groups in config.yaml.
+let me = {};
+async function whoAmI() {
+  me = await api("api/me").then(r => r.json()).catch(() => ({}));
+  $("#orderMine").hidden = !me.own_view;
+  $("#orderReset").hidden = !me.own_order;
+  $("#orderSave").textContent = me.own_view ? "Save as the default for everyone" : "Save order";
+  $("#orderSave").classList.toggle("primary", !me.own_view);
+  $("#orderHelp").textContent = "Move groups and items with the arrows. Nothing is saved until you press Save."
+    + (me.own_order ? " You are using your own order." : "");
+}
+async function sendOrder(url, method, body, then) {
+  const buttons = document.querySelectorAll("#orderBar button");
+  buttons.forEach(b => b.disabled = true); $("#orderMsg").textContent = "";
+  try {
+    const r = await api(url, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Could not save (${r.status})`);
+    if (then) await then();
+    setOrdering(false); await whoAmI(); await load();
+  } catch (e) { $("#orderMsg").textContent = e.message; }
+  buttons.forEach(b => b.disabled = false);
+}
 function move(kind, key, dir) {
   const list = kind === "group" ? order : order.find(g => g.items.includes(key)).items;
   const at = kind === "group" ? order.findIndex(g => g.group === key) : list.indexOf(key);
@@ -428,19 +453,15 @@ function setOrdering(on) {
   $("#orderMsg").textContent = "";
   document.body.classList.toggle("ordering", on);
   $("#pageTitle").textContent = on ? "Reorder dashboard" : FILTER_NAMES[filter];
-  on ? woodMenu.active("settings", "order") : woodMenu.active("filter", filter);
+  on ? woodMenu.active("order", "") : woodMenu.active("filter", filter);
   render();
 }
 $("#orderCancel").onclick = () => setOrdering(false);
-$("#orderSave").onclick = async () => {
-  $("#orderSave").disabled = true; $("#orderMsg").textContent = "";
-  try {
-    const r = await api("api/config/order", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({groups: order})});
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Could not save (${r.status})`);
-    setOrdering(false); await load();
-  } catch (e) { $("#orderMsg").textContent = e.message; }
-  $("#orderSave").disabled = false;
-};
+$("#orderMine").onclick = () => sendOrder("api/me/order", "PUT", {groups: order});
+$("#orderReset").onclick = () => sendOrder("api/me/order", "DELETE");
+// The new default is the order on screen, so an order of the admin's own would only hide it from them.
+$("#orderSave").onclick = () => sendOrder("api/config/order", "PUT", {groups: order},
+  () => me.own_order ? api("api/me/order", {method: "DELETE"}) : null);
 // The filters are entries under Dashboard in the menu; on a phone they are also a row of buttons above the list.
 const FILTER_NAMES = {all: "Dashboard", attention: "Needs attention", outdated: "Updates", cve: "CVEs", maintenance: "Maintenance mode", error: "Unreachable", components: "Components"};
 function setFilter(f) {
@@ -455,7 +476,7 @@ function setFilter(f) {
 document.querySelectorAll(".filter").forEach(b => b.onclick = () => setFilter(b.dataset.f));
 window.woodMenuHandler = (kind, key) => {
   if (kind === "filter") { setFilter(key); window.scrollTo(0, 0); return true; }
-  if (kind === "settings" && key === "order") { setOrdering(true); window.scrollTo(0, 0); return true; }
+  if (kind === "order") { setOrdering(true); window.scrollTo(0, 0); return true; }
   if (kind === "check") { api("api/check", {method: "POST"}).then(startFast); return true; }
   return false;
 };
@@ -468,7 +489,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#panel"
 const asked = new URLSearchParams(location.search);
 setFilter(asked.get("f") in FILTER_NAMES ? asked.get("f") : "all");
 if (asked.has("f") || asked.has("order")) history.replaceState(null, "", location.pathname + location.hash);
-load().then(() => { if (asked.get("order") === "1" && !document.body.classList.contains("viewer")) setOrdering(true); });
+whoAmI();
+load().then(() => { if (asked.get("order") === "1") setOrdering(true); });
 // Refresh every second while a check runs, every 30 seconds otherwise.
 let lastLoad = Date.now(), loading = false;
 setInterval(async () => {

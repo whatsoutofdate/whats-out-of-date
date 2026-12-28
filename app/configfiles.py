@@ -140,6 +140,45 @@ def set_group_order(text: str, groups: list) -> str:
 
 
 # ------------------------------------------------------------------ files
+# ------------------------------------------------------------------ a user's own view
+# What one signed-in user chose for themselves: today the dashboard's order. It is kept in the data folder,
+# not with the configuration, because the user owns it and WOOD writes it. Anything an admin decides FOR a
+# user belongs with the accounts instead, never in this file.
+USER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+
+
+def view_path(data_dir: str, user: str) -> str:
+    if not USER_NAME.match(user or ""):
+        raise ValueError("that is not a user name")
+    return os.path.join(data_dir, "users", user.casefold() + ".yaml")
+
+
+def load_view(data_dir: str, user: str) -> dict:
+    """{} when the user has chosen nothing, or the file cannot be read: the default view is always safe."""
+    try:
+        with open(view_path(data_dir, user), encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, yaml.YAMLError):
+        return {}
+
+
+def save_view(data_dir: str, user: str, view: dict):
+    """Store a user's view; an empty one removes the file."""
+    path = view_path(data_dir, user)
+    view = {k: v for k, v in (view or {}).items() if v not in (None, "", [], {})}
+    if not view:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# This user's own view of the dashboard. Written by WOOD; change it from the dashboard.\n")
+        yaml.safe_dump(view, f, allow_unicode=True, sort_keys=False, default_flow_style=None, width=1000)
+    os.replace(tmp, path)
+
+
 # ------------------------------------------------------------------ ignored CVEs
 def load_ignores(folder: str) -> dict:
     """ignores.yaml next to config.yaml: {item id: [{id, reason}]}. Raises ValueError when it is not that."""

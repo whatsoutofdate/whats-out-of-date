@@ -10,8 +10,9 @@ chosen. Nothing in this file is a promise or a date.
 
 Roughly in this order.
 
-1. **A view per user.** Each signed-in user can order the dashboard for themselves, and later hide groups
-   they do not look after and pick a theme. The default order stays in `config.yaml`.
+1. **A view per user.** Each signed-in user can order the dashboard for themselves (done), and later hide
+   groups they do not look after and pick a theme. The default order stays in `config.yaml`. The user's
+   choices are in `data/users/<name>.yaml`, which has room for `hidden:` and `theme:` beside `groups:`.
 2. **Generated passwords.** When a setup guide asks you to create an account for WOOD on another system,
    WOOD offers a password for it, which you can replace with your own.
 3. **Themes.**

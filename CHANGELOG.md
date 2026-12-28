@@ -5,6 +5,10 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Your own dashboard order**: Reorder dashboard has moved from Settings to the menu under your name, and
+  any signed-in user can now save an order for themselves with "Save for me". Admins also get "Save as the
+  default for everyone", which is what Save did before. A personal order is kept in `data/users/<name>.yaml`
+  and can be reset to the default.
 - **Ignore and Remove ignore buttons**: an admin can dismiss a CVE for one item from the item's panel, giving
   a reason, and remove an ignore again. Ignores made this way are kept in a new file, `config/ignores.yaml`,
   by item id. `ignore_cves` written on an item still works and the two are combined. Removing a hand-written

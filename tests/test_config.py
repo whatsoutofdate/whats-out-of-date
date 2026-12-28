@@ -480,3 +480,15 @@ def test_cutting_an_ignore_on_a_component():
     assert out == text.replace("        ignore_cves:\n          - {id: CVE-2020-7, reason: x}\n", "")
     with pytest.raises(LookupError):
         configfiles.cut_written_ignore(text, "cam", "CVE-2020-7")
+
+
+def test_a_broken_or_odd_view_file_falls_back_to_the_default_order(tmp_path):
+    from app.engine import Engine
+    rows = [{"id": "a", "name": "A", "grp": "G", "parent": ""}, {"id": "b", "name": "B", "grp": "H", "parent": ""}]
+    assert Engine.arrange(rows, "nonsense") == rows and Engine.arrange(rows, [{"H": ["B"]}, "G"]) == rows[::-1]
+    (tmp_path / "users").mkdir()
+    (tmp_path / "users" / "sam.yaml").write_text("groups: [unclosed", encoding="utf-8")
+    assert configfiles.load_view(str(tmp_path), "Sam") == {}
+    assert configfiles.load_view(str(tmp_path), "../auth") == {}
+    with pytest.raises(ValueError):
+        configfiles.save_view(str(tmp_path), "../auth", {"groups": ["G"]})

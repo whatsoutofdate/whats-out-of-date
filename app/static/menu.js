@@ -8,9 +8,8 @@
   const here = location.pathname.replace(/\/+$/, "").endsWith("/settings") ? "settings" : "dashboard";
   const FILTERS = [["all", "All"], ["attention", "Needs attention"], ["outdated", "Updates"], ["cve", "CVEs"],
                    ["maintenance", "Maintenance mode"], ["error", "Unreachable"], ["components", "Components"]];
-  const SETTINGS = [["config", "Configuration"], ["order", "Reorder dashboard"], ["secrets", "Secrets"],
-                    ["users", "Users"], ["keys", "API keys"]];
-  const href = (kind, key) => kind === "filter" ? "./?f=" + key : key === "order" ? "./?order=1" : "settings#" + key;
+  const SETTINGS = [["config", "Configuration"], ["secrets", "Secrets"], ["users", "Users"], ["keys", "API keys"]];
+  const href = (kind, key) => kind === "filter" ? "./?f=" + key : kind === "order" ? "./?order=1" : "settings#" + key;
   const entry = (kind, key, label) => `<a href="${href(kind, key)}" data-kind="${kind}" data-key="${key}">${label}</a>`;
 
   const css = document.createElement("style");
@@ -61,6 +60,7 @@ body.viewer #menu .adminonly{display:none}
     <button class="checknow primary">Check now</button>
     <div class="grow"></div>
     <details data-section="user"><summary id="menuUser">Account</summary>
+      ${entry("order", "", "Reorder dashboard")}
       <a href="settings#account" data-kind="settings" data-key="account">Change password</a>
       <a href="login" data-kind="signout" data-key="" id="menuSignOut">Sign out</a></details>`;
   document.body.prepend(menu, shade, bar);

@@ -77,7 +77,8 @@ def test_login_page_sets_a_session_cookie_and_logout_clears_it(web):
     assert r.status_code == 200 and "httponly" in cookie and "samesite=strict" in cookie and pw not in cookie
     assert c.get("/").status_code == 200 and c.get("/settings").status_code == 200
     assert c.get("/api/me").json() == {"name": "admin", "role": "admin", "via": "session", "login": True,
-                                       "can_change_password": True, "public_status": False}
+                                       "can_change_password": True, "public_status": False,
+                                       "own_view": True, "own_order": False}
     assert c.post("/api/logout", headers=H).status_code == 200
     assert c.get("/api/items").status_code == 401
 
@@ -479,3 +480,75 @@ def test_a_viewer_cannot_change_ignores(web):
     item = main.engine.items[0]["id"]
     assert v.post(f"/api/items/{item}/ignores", headers=H, json={"cve_id": "CVE-2020-2", "reason": "x"}).status_code == 403
     assert v.delete(f"/api/items/{item}/ignores/CVE-2020-2", headers=H).status_code == 403
+
+
+# ---------------------------------------------------------------- a user's own order
+THREE = ("settings:\n  groups:\n    - Net: [Router, Switch]\n    - Apps\n"
+         "items:\n  - {name: Router, group: Net, preset: manual, host: h, container: c, components: [{name: os, cve: false}]}\n"
+         "  - {name: Switch, group: Net, preset: manual}\n  - {name: Wiki, group: Apps, preset: manual}\n")
+
+
+def _ids(client, **kw):
+    return [i["id"] for i in client.get("/api/items", **kw).json()["items"]]
+
+
+def test_each_user_orders_the_dashboard_for_themselves(web, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(THREE)
+    main, client, password = web()
+    admin = signed_in(client, "admin", password)
+    assert admin.post("/api/users", headers=H, json={"name": "Vera", "password": "a long enough pass", "role": "viewer"}).status_code == 200
+    vera = signed_in(client, "Vera", "a long enough pass")
+    default = ["router", "router--os", "switch", "wiki"]
+    assert _ids(admin) == _ids(vera) == default
+
+    mine = {"groups": [{"group": "Apps", "items": ["wiki"]}, {"group": "Net", "items": ["switch", "router"]}]}
+    assert vera.put("/api/me/order", headers=H, json=mine).status_code == 200            # a viewer may
+    assert _ids(vera) == ["wiki", "switch", "router", "router--os"]                      # components follow their item
+    assert _ids(admin) == default                                                        # nobody else is affected
+    assert vera.get("/api/me").json()["own_order"] is True and admin.get("/api/me").json()["own_order"] is False
+    assert (tmp_path / "data" / "users" / "vera.yaml").exists()
+    assert (tmp_path / "config" / "config.yaml").read_text() == THREE
+
+    # an item added later is not in her list: it shows, at the end of its group
+    added = THREE + "  - {name: Modem, group: Net, preset: manual}\n  - {name: Nas, group: Storage, preset: manual}\n"
+    assert admin.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": added}).status_code == 200
+    assert _ids(vera) == ["wiki", "switch", "router", "router--os", "modem", "nas"]
+
+    assert vera.put("/api/me/order", headers=H, json={"groups": [{"group": "Apps", "items": ["router"]}]}).status_code == 409
+    assert vera.put("/api/config/order", headers=H, json=mine).status_code == 403        # the default stays an admin's
+
+    assert vera.delete("/api/me/order", headers=H).status_code == 200
+    assert _ids(vera) == _ids(admin) and vera.get("/api/me").json()["own_order"] is False
+    assert not (tmp_path / "data" / "users" / "vera.yaml").exists()
+
+
+def test_deleting_a_user_removes_their_view_and_a_key_has_none(web, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(THREE)
+    main, client, password = web()
+    admin = signed_in(client, "admin", password)
+    assert admin.post("/api/users", headers=H, json={"name": "vera", "password": "a long enough pass", "role": "viewer"}).status_code == 200
+    vera = signed_in(client, "vera", "a long enough pass")
+    mine = {"groups": [{"group": "Apps", "items": ["wiki"]}, {"group": "Net", "items": ["switch", "router"]}]}
+    assert vera.put("/api/me/order", headers=H, json=mine).status_code == 200
+    assert admin.delete("/api/users/vera", headers=H).status_code == 200
+    assert not (tmp_path / "data" / "users" / "vera.yaml").exists()
+
+    key = admin.post("/api/keys", headers=H, json={"name": "vera", "role": "admin"}).json()["token"]
+    bearer = {"Authorization": f"Bearer {key}"}
+    assert client().put("/api/me/order", headers=bearer, json=mine).status_code == 400   # a key is not a person
+    assert _ids(client(), headers=bearer) == ["router", "router--os", "switch", "wiki"]
+    assert client().get("/api/me", headers=bearer).json()["own_view"] is False
+
+
+def test_with_login_off_there_is_no_personal_order(web, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text(THREE)
+    main, client, _ = web(WOOD_AUTH="off")
+    c = client()
+    assert c.get("/api/me").json()["own_view"] is False
+    assert c.put("/api/me/order", headers=H, json={"groups": []}).status_code == 400
+    both = {"groups": [{"group": "Apps", "items": ["wiki"]}, {"group": "Net", "items": ["switch", "router"]}]}
+    assert c.put("/api/config/order", headers=H, json=both).status_code == 200            # the default, as before
+    assert _ids(c) == ["wiki", "switch", "router", "router--os"]

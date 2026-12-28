@@ -595,7 +595,37 @@ class Engine:
         self.db.x("UPDATE events SET digested=1")
 
     # ------------------------------------------------------------ queries
-    def list_items(self):
+    @staticmethod
+    def arrange(rows: list, groups) -> list:
+        """Rows in one user's order. `groups` is written like settings.groups. A group or item it does not
+        name follows the named ones in the default order, so this can reorder rows but never drop one."""
+        try:
+            order, wanted = validate.group_order(groups)
+        except ValueError:
+            return rows
+        heads = [r for r in rows if not r["parent"]]
+        for r in heads:
+            if r["grp"] not in order:
+                order.append(r["grp"])
+
+        def place(pair):
+            n, r = pair
+            names = wanted.get(r["grp"], [])
+            return order.index(r["grp"]), next((i for i, name in enumerate(names) if name in (r["name"], r["id"])), len(names)), n
+        out = []
+        for _, head in sorted(enumerate(heads), key=place):
+            out.append(head)
+            out += [r for r in rows if r["parent"] == head["id"]]
+        return out + [r for r in rows if r["parent"] and r["parent"] not in {h["id"] for h in heads}]
+
+    def list_items(self, view: dict = None):
+        """Every tracked item with its CVE counts, in the default order, or in the order of one user's
+        view. Everything that lists items for a person comes through here, so what a user sees is decided
+        on the server."""
+        rows = self._list_items()
+        return self.arrange(rows, view["groups"]) if view and view.get("groups") else rows
+
+    def _list_items(self):
         rows = self.db.q("SELECT * FROM items WHERE active=1 ORDER BY position")
         counts = {}
         zero = {"total": 0, "kev": 0, "critical": 0, "high": 0, "fixable": 0, "ignored": 0}

@@ -35,7 +35,7 @@ if PUBLIC_STATUS:
     OPEN_PATHS |= STATUS_PATHS
 PAGES = {"/", "/settings"}
 # What a viewer may do besides read: start checks, sign out, change their own password.
-VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password)$")
+VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order)$")
 ADMIN_ONLY_READS = ("/api/users", "/api/keys", "/api/config", "/api/secrets")
 
 
@@ -184,7 +184,18 @@ def me(request: Request):
     who = request.state.who
     stored = any(u["name"].casefold() == who.name.casefold() and not u["fixed"] for u in auth.users())
     return {"name": who.name, "role": who.role, "via": who.via, "login": not auth.off,
-            "can_change_password": who.via in ("session", "basic") and stored, "public_status": PUBLIC_STATUS}
+            "can_change_password": who.via in ("session", "basic") and stored, "public_status": PUBLIC_STATUS,
+            "own_view": _has_view(who), "own_order": bool(_view(request).get("groups"))}
+
+
+def _has_view(who) -> bool:
+    """A signed-in person has a view of their own. An API key, or everyone when login is off, does not."""
+    return bool(who and who.via in ("session", "basic") and who.name)
+
+
+def _view(request: Request) -> dict:
+    who = request.state.who
+    return configfiles.load_view(engine.data_dir, who.name) if _has_view(who) else {}
 
 
 class NewPassword(BaseModel):
@@ -255,6 +266,7 @@ def change_user(name: str, body: UserChange):
 def delete_user(name: str):
     try:
         auth.delete_user(name)
+        configfiles.save_view(engine.data_dir, name, {})
     except ValueError as e:
         raise _bad(e)
     return {"ok": True}
@@ -334,10 +346,9 @@ class Order(BaseModel):
     groups: list[GroupOrder]
 
 
-@app.put("/api/config/order")
-def config_order(body: Order):
-    """Save the dashboard's order of groups and items as settings.groups in config.yaml. Items are
-    given by id and written by name; nothing else in the file is touched."""
+def _named_order(body: Order) -> list:
+    """The order a page sent, as (group, [item names]). Items arrive by id and are stored by name, or by id
+    when two items share a name."""
     known = {it["id"]: it for it in engine.items if not it.get("parent")}
     names = [str(it["name"]) for it in known.values()]
     groups = []
@@ -349,6 +360,38 @@ def config_order(body: Order):
                 raise HTTPException(409, "The items have changed since this page was loaded. Reload it and try again.")
             listed.append(str(it["name"]) if names.count(str(it["name"])) == 1 else it["id"])
         groups.append((g.group, listed))
+    return groups
+
+
+@app.put("/api/me/order")
+def my_order(body: Order, request: Request):
+    """Save the dashboard's order for the signed-in user only. The default in config.yaml is not touched."""
+    who = request.state.who
+    if not _has_view(who):
+        raise HTTPException(400, "Only a signed-in user has a view of their own.")
+    view = _view(request)
+    view["groups"] = [{g: listed} for g, listed in _named_order(body)]
+    configfiles.save_view(engine.data_dir, who.name, view)
+    return {"ok": True}
+
+
+@app.delete("/api/me/order")
+def my_order_reset(request: Request):
+    """Go back to the default order."""
+    who = request.state.who
+    if not _has_view(who):
+        raise HTTPException(400, "Only a signed-in user has a view of their own.")
+    view = _view(request)
+    view.pop("groups", None)
+    configfiles.save_view(engine.data_dir, who.name, view)
+    return {"ok": True}
+
+
+@app.put("/api/config/order")
+def config_order(body: Order):
+    """Save the dashboard's order of groups and items as settings.groups in config.yaml. Items are
+    given by id and written by name; nothing else in the file is touched."""
+    groups = _named_order(body)
     try:
         old = files.read(files.main)
         text = configfiles.set_group_order(old, groups)
@@ -454,8 +497,8 @@ def healthz():
 
 
 @app.get("/api/items")
-def items():
-    return {"summary": engine.summary(), "items": engine.list_items()}
+def items(request: Request):
+    return {"summary": engine.summary(), "items": engine.list_items(_view(request))}
 
 
 @app.get("/api/items/{item_id}")
