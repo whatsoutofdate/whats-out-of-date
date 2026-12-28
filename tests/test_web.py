@@ -589,3 +589,22 @@ def test_a_user_can_hide_groups_from_their_own_view_and_always_get_them_back(web
     assert vera.put("/api/me/order", headers=H, json={"hidden": []}).status_code == 200
     assert _ids(vera) == ["router", "router--os", "switch", "wiki"]
     assert not (tmp_path / "data" / "users" / "vera.yaml").exists()
+
+
+def test_generated_passwords_are_fresh_uncached_and_accepted(web):
+    main, client, password = web()
+    assert client().get("/api/generate-password").status_code == 401
+    admin = signed_in(client, "admin", password)
+    one, two = admin.get("/api/generate-password"), admin.get("/api/generate-password")
+    assert one.headers["cache-control"] == "no-store"
+    a, b = one.json()["password"], two.json()["password"]
+    assert a != b and re.fullmatch(r"([a-z2-9]{4}-){3}[a-z2-9]{4}", a) and len(a) >= auth.MIN_PASSWORD
+    # a viewer can get one too, to change their own password with
+    assert admin.post("/api/users", headers=H, json={"name": "vera", "password": a, "role": "viewer"}).status_code == 200
+    vera = signed_in(client, "vera", a)
+    new = vera.get("/api/generate-password").json()["password"]
+    assert vera.post("/api/me/password", headers=H, json={"current": a, "new": new}).status_code == 200
+    signed_in(client, "vera", new)
+    # and it is a usable secret value
+    assert admin.put("/api/secrets/SOME_PASSWORD", headers=H, json={"value": b}).status_code == 200
+    assert b not in admin.get("/api/secrets").text

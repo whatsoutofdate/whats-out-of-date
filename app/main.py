@@ -199,6 +199,13 @@ def _view(request: Request) -> dict:
     return configfiles.load_view(engine.data_dir, who.name) if _has_view(who) else {}
 
 
+@app.get("/api/generate-password")
+def generate_password():
+    """A fresh random password, for the forms that ask for one. It is made here so every place uses the
+    same generator; nothing is stored, and the reply must not be cached."""
+    return JSONResponse({"password": authmod.generate()}, headers={"Cache-Control": "no-store"})
+
+
 class NewPassword(BaseModel):
     current: str
     new: str

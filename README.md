@@ -111,7 +111,10 @@ message in the log shows which address was counted.
 - **Secrets** - values for the `${NAME}` placeholders in the configuration (tokens, SMTP password, webhook
   addresses), so you do not need a `.env` file for them. A saved value is kept in `data/secrets.json`, readable
   only by the container, and is never shown again. A value set in the environment takes priority.
-- **Users**, **API keys** and **Account** - see Login.
+  **Generate** makes a random password for an account you are creating for WOOD on another system, and shows
+  it until you leave the page so you can copy it there.
+- **Users**, **API keys** and **Change password** - see Login. A new user's password is generated when you
+  leave the field empty, and Change password has a Generate button too.
 
 The settings page writes to the `config` folder. To make that impossible, mount it read-only
 (`./config:/config:ro` in `docker-compose.yml`) and edit the files by hand, as before.
@@ -266,8 +269,9 @@ Blue Iris logs in with a one-time code worked out from it.
    tab. **Enabled** must be ticked. Note the port number shown there: 81 on a new install, but yours
    may differ (8080, for example).
 2. **Create the user.** Open the **Users** tab and add a user. Set **Name** to `wood` and give it a
-   long random **Password**, such as one made by a password manager. You will paste it once in step 4
-   and never type it again.
+   long random **Password**. What's Out of Date can make one for you: in its own web page, in another
+   browser tab, open **Settings > Secrets**, type the name `BLUEIRIS_PASSWORD`, press **Generate** and then
+   **Save secret**. Copy the password it shows into Blue Iris. It is shown only until you leave that page.
 3. **Take away what it does not need.** Under **Privileges**, untick every box: **Administrator**,
    **PTZ/control**, **Audio listen/talk**, **View clips**, **Create clips** and the rest. Reading the
    version needs none of them. Under **Notifications**, untick the boxes too. Click **OK**.
@@ -275,8 +279,8 @@ Blue Iris logs in with a one-time code worked out from it.
 The remaining steps are done in What's Out of Date's own web page, not in Blue Iris.
 
 4. **Save the login in What's Out of Date.** Under **Settings > Secrets**, save two secrets: name
-   `BLUEIRIS_USER` with the user name, and name `BLUEIRIS_PASSWORD` with the password. Saved here, they
-   stay out of the configuration file.
+   `BLUEIRIS_USER` with the user name, and name `BLUEIRIS_PASSWORD` with the password, unless you already
+   saved it in step 2. Saved here, they stay out of the configuration file.
 5. **Add Blue Iris as an item.** Under **Settings > Configuration**, add this with the address of the
    Blue Iris PC and the port from step 1, then save:
 

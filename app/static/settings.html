@@ -136,9 +136,11 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     <div class="row" style="margin-top:14px">
       <div><label for="secName">Name</label><input type="text" id="secName" placeholder="HA_TOKEN" spellcheck="false" autocapitalize="characters" size="22"></div>
       <div style="flex:1;min-width:220px"><label for="secValue">Value</label><input type="password" id="secValue" autocomplete="off" style="width:100%"></div>
+      <button id="secGen" title="Make a random password, for an account you are creating for WOOD on another system">Generate</button>
       <button id="secSave" class="primary">Save secret</button>
     </div>
     <div class="msg" id="secMsg" role="status"></div>
+    <div class="once" id="secOnce"></div>
   </div>
 </section>
 
@@ -150,7 +152,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     <div class="row" style="margin-top:14px">
       <div><label for="uName">User name</label><input type="text" id="uName" spellcheck="false" autocapitalize="none" autocomplete="off" size="18"></div>
       <div><label for="uRole">Role</label><select id="uRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
-      <div><label for="uPass">Password (empty: generate one)</label><input type="password" id="uPass" autocomplete="new-password" size="22"></div>
+      <div><label for="uPass">Password (leave empty to generate one)</label><input type="password" id="uPass" autocomplete="new-password" size="22"></div>
       <button id="uAdd" class="primary">Add user</button>
     </div>
     <div class="msg" id="userMsg" role="status"></div>
@@ -182,9 +184,11 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
       <div><label for="pwCur">Current password</label><input type="password" id="pwCur" autocomplete="current-password" required></div>
       <div><label for="pwNew">New password</label><input type="password" id="pwNew" autocomplete="new-password" minlength="10" required></div>
       <div><label for="pwNew2">New password again</label><input type="password" id="pwNew2" autocomplete="new-password" minlength="10" required></div>
+      <button type="button" id="pwGen" title="Make a random password and fill it in">Generate</button>
       <button class="primary">Change password</button>
     </form>
     <div class="msg" id="pwMsg" role="status"></div>
+    <div class="once" id="pwOnce"></div>
   </div>
 </section>
 </main>
@@ -205,6 +209,16 @@ async function api(url, method = "GET", body) {
 }
 function say(id, text, kind) { const el = $(id); el.textContent = text || ""; el.className = "msg " + (kind || ""); }
 function once(id, html) { const el = $(id); el.innerHTML = html; el.classList.toggle("on", !!html); }
+// A generated password is shown in the open, once, with a Copy button: the field it fills hides what it holds.
+async function generated(id, title, advice) {
+  const {password} = await api("api/generate-password");
+  once(id, `<b>${title}</b><div class="row" style="margin-top:6px"><span class="mono">${esc(password)}</span><button data-copy>Copy</button></div><p style="margin:8px 0 0">${advice}</p>`);
+  $(id).querySelector("[data-copy]").onclick = async e => {
+    try { await navigator.clipboard.writeText(password); e.target.textContent = "Copied"; }
+    catch (err) { e.target.textContent = "Select it and copy"; }
+  };
+  return password;
+}
 const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
 
 // ---- tabs
@@ -212,6 +226,7 @@ const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], [
 function show(name) {
   if (name !== "config" && !leaveEditor()) return;
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
+  once("#secOnce", ""); once("#pwOnce", "");       // a generated password does not stay on screen
   $("#pageTitle").textContent = TABS.find(t => t[0] === name)[1];
   woodMenu.active("settings", name);
   history.replaceState(null, "", "#" + name);
@@ -366,6 +381,13 @@ $("#secretRows").onclick = async e => {
     catch (err) { say("#secMsg", err.message, "bad"); }
   }
 };
+$("#secGen").onclick = async () => {
+  try {
+    $("#secValue").value = await generated("#secOnce", "Generated password",
+      "Use it as the password of the account you are creating for WOOD on the other system, then press Save secret. It stays here until you leave this page, and cannot be shown again after that.");
+    say("#secMsg", $("#secName").value.trim() ? "" : "Now give the secret a name and press Save secret.");
+  } catch (e) { say("#secMsg", e.message, "bad"); }
+};
 $("#secSave").onclick = async () => {
   const name = $("#secName").value.trim().toUpperCase(), value = $("#secValue").value;
   if (!name || !value) return say("#secMsg", "Give a name and a value.", "bad");
@@ -433,10 +455,17 @@ $("#kAdd").onclick = async () => {
 };
 
 // ---- account
+$("#pwGen").onclick = async () => {
+  try {
+    $("#pwNew").value = $("#pwNew2").value = await generated("#pwOnce", "Generated password",
+      "Save it in your password manager first. Then enter your current password and press Change password.");
+    say("#pwMsg", "");
+  } catch (e) { say("#pwMsg", e.message, "bad"); }
+};
 $("#pwForm").addEventListener("submit", async e => {
   e.preventDefault();
   if ($("#pwNew").value !== $("#pwNew2").value) return say("#pwMsg", "The two new passwords differ.", "bad");
-  try { await api("api/me/password", "POST", {current: $("#pwCur").value, new: $("#pwNew").value}); e.target.reset(); $("#pwUser").value = me.name; say("#pwMsg", "Password changed.", "ok"); }
+  try { await api("api/me/password", "POST", {current: $("#pwCur").value, new: $("#pwNew").value}); e.target.reset(); $("#pwUser").value = me.name; once("#pwOnce", ""); say("#pwMsg", "Password changed.", "ok"); }
   catch (err) { say("#pwMsg", err.message, "bad"); }
 });
 // The menu asks here first: moving between settings pages or away must not lose an unsaved edit.

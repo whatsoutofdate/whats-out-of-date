@@ -5,6 +5,9 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Generate a password**: Settings > Secrets and Change password each have a Generate button. It fills the
+  field and shows the password until you leave the page, so it can be copied to the other system or to a
+  password manager. New users already got a generated password when the field was left empty.
 - **Your own dashboard order**: Reorder dashboard has moved from Settings to the menu under your name, and
   any signed-in user can now save an order for themselves with "Save for me". Admins also get "Save as the
   default for everyone", which is what Save did before. A personal order is kept in `data/users/<name>.yaml`

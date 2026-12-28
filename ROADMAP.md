@@ -13,8 +13,8 @@ Roughly in this order.
 1. **A view per user.** Each signed-in user can order the dashboard for themselves and hide groups they do
    not look after (both done), and later pick a theme. The default order stays in `config.yaml`. The user's
    choices are in `data/users/<name>.yaml`, as `groups:` and `hidden:`, with room for `theme:`.
-2. **Generated passwords.** When a setup guide asks you to create an account for WOOD on another system,
-   WOOD offers a password for it, which you can replace with your own.
+2. **Generated passwords** (done). Wherever a password is typed in, WOOD offers a generated one, which you
+   can replace with your own.
 3. **Themes.**
 4. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button are the first parts of this.
