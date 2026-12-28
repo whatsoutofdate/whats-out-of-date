@@ -8,6 +8,9 @@
 #
 #             sh wood-setup.sh http://192.168.0.10:8099
 #
+# If you are not logged in as root, put "sudo" in front of that line. The script tells you
+# so if you forget.
+#
 # It asks which user name to use. Press Enter for the usual one, "wood". A second copy of
 # What's Out of Date, such as a test copy, should get its own user: type a name made of
 # "wood", a dash and a word, such as wood-dev. To skip the question, give the name after
@@ -55,7 +58,8 @@ user_number=$(id -u)
 
 # Stop unless this is root: the install script it runs needs root.
 if [ "$user_number" != "0" ]; then
-    echo "Run this script as root."
+    echo "Run this script as root. If you are not logged in as root, put sudo in front:"
+    echo "    sudo sh wood-setup.sh $server"
     exit 1
 fi
 

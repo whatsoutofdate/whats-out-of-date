@@ -91,7 +91,10 @@ class SSHPool:
             def kex_engine(self, engine):
                 self.__dict__["kex_engine"] = engine
                 if engine is not None:
-                    self.kex_used = str(getattr(engine, "name", "") or type(engine).__name__)
+                    # the names both sides can agree on, each with the class that carries it out
+                    names = [n for n, kind in self._kex_info.items() if kind is type(engine)]
+                    plain = [n for n in names if "@" not in n]
+                    self.kex_used = str((plain or names or [type(engine).__name__])[0])
 
         refused = None
         for n, key_file in enumerate(keys):

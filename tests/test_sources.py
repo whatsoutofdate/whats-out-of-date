@@ -267,7 +267,7 @@ def test_the_agreed_key_exchange_is_noted(tmp_path, monkeypatch):
         def connect(self, address, transport_factory=None, **kw):
             assert issubclass(transport_factory, paramiko.Transport)
             t = transport_factory.__new__(transport_factory)        # no socket: only the property is under test
-            t.kex_engine = type("Kex", (), {"name": "mlkem768x25519-sha256"})()
+            t.kex_engine = paramiko.Transport._kex_info["curve25519-sha256@libssh.org"](t)
             t.kex_engine = None                                     # what paramiko does after the exchange
             t.remote_version = "SSH-2.0-OpenSSH_10.0"
             self.t = t
@@ -276,6 +276,6 @@ def test_the_agreed_key_exchange_is_noted(tmp_path, monkeypatch):
     seen = {}
     sources.SSHPool({}, str(tmp_path), seen)._client("box.test")
     assert made[0].kex_engine is None
-    assert seen["wood@box.test"]["kex"] == "mlkem768x25519-sha256"
+    assert seen["wood@box.test"]["kex"] == "curve25519-sha256@libssh.org"            # its name, not the class KexCurve25519
     assert seen["wood@box.test"]["server"] == "SSH-2.0-OpenSSH_10.0"
     assert seen["wood@box.test"]["fingerprint"] == sshkeys.fingerprint(key)

@@ -46,7 +46,8 @@ user_number=$(id -u)
 
 # Stop unless this is root: removing a user and a sudo rule both need root.
 if [ "$user_number" != "0" ]; then
-    echo "Run this script as root."
+    echo "Run this script as root. If you are not logged in as root, put sudo in front:"
+    echo "    sudo sh uninstall.sh"
     exit 1
 fi
 

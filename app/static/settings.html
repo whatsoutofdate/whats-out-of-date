@@ -131,7 +131,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     <div id="sshOld" class="banner" style="display:none;border-color:var(--warn);color:var(--text)"></div>
     <div id="sshSetup" style="display:none;margin-top:14px">
       <label>Set up a host</label>
-      <p class="sub" style="margin:2px 0 6px">Run these two lines as root on the host you want checked. The first downloads a small script from this server; the second runs it. It fetches this key and the install files from here, picks the right install script for a Proxmox node or a Linux host, and runs it. The host only needs to reach this server.</p>
+      <p class="sub" style="margin:2px 0 6px">Run these two lines as root on the host you want checked. The first downloads a small script from this server; the second runs it. It fetches this key and the install files from here, picks the right install script for a Proxmox node or a Linux host, and runs it. The host only needs to reach this server. If you are not logged in as root there, put <code>sudo</code> in front of the second line.</p>
       <textarea id="sshSetupCmd" class="mono" readonly rows="2" spellcheck="false" style="width:100%;resize:vertical" aria-label="Commands to set up a host"></textarea>
       <div class="row mid" style="margin-top:8px"><button id="sshSetupCopy">Copy</button><a id="sshSetupRead" target="_blank" rel="noopener">Read the script first</a></div>
     </div>

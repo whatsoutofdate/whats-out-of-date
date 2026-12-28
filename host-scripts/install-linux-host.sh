@@ -64,7 +64,8 @@ user_number=$(id -u)
 
 # Stop unless this is root: creating a user and adding a sudo rule both need root.
 if [ "$user_number" != "0" ]; then
-    echo "Run this script as root."
+    echo "Run this script as root. If you are not logged in as root, put sudo in front:"
+    echo "    sudo sh install-linux-host.sh"
     exit 1
 fi
 
@@ -166,20 +167,38 @@ chown root:root "/home/$user/.ssh/authorized_keys"
 # Let everyone read the login file and only root change it.
 chmod 644 "/home/$user/.ssh/authorized_keys"
 
+# Find this host's own network addresses, to show in the lines below. Start with none.
+address=""
+
+# "hostname -I" prints every address this host has, with spaces between them.
+if command -v hostname >/dev/null 2>&1; then
+    address=$(hostname -I)
+fi
+
+# Keep only the first address, by cutting at the first space. It is normally the one other
+# machines use to reach this host. If it is not, use the right one in its place.
+address=${address%% *}
+
+# If no address was found, use words in its place, so the lines below still make sense.
+if [ "$address" = "" ]; then
+    address="the-address-of-this-machine"
+fi
+
 # Done. Say what to do next.
 echo ""
 echo "This host is ready."
 echo "Now tell What's Out of Date that it answers checks instead of shell commands."
-echo "In config.yaml, under ssh: and hosts:, add a line with this host's address:"
+echo "In config.yaml, under ssh: and hosts:, add this line:"
 echo ""
-echo "    192.168.0.20: {probe: true}"
-echo ""
-echo "Then add the host and the things on it as items, as the README describes."
 
-# If the user is not the usual "wood", say how to make What's Out of Date log in with it.
-if [ "$user" != "wood" ]; then
-    echo ""
-    echo "This host was set up for the user $user."
-    echo "In config.yaml, under ssh: and hosts:, give this host's line  user: $user"
-    echo "or set  user: $user  directly under ssh: if every host uses that name."
+# Show the line to add. It names the user only when that is not the usual "wood".
+if [ "$user" = "wood" ]; then
+    echo "    $address: {probe: true}"
+else
+    echo "    $address: {probe: true, user: $user}"
 fi
+
+# Say what comes after that.
+echo ""
+echo "Then add the host and the things on it as items, with  host: $address"
+echo "The README describes how."
