@@ -53,14 +53,22 @@ What it asks of code written now:
 
 ### Post-quantum SSH keys
 
-The key WOOD logs in with is a signature key (Ed25519). OpenSSH has no post-quantum signature key type
-yet, so there is nothing to move to today. The key exchange, which is what protects a recorded session
-from being decrypted later, is already a post-quantum hybrid (ML-KEM with X25519) whenever the host's SSH
-server offers it.
+The key WOOD logs in with is a signature key (Ed25519). OpenSSH 10.6 added a hybrid post-quantum key
+type, `ssh-mldsa44-ed25519`, which needs both an ML-DSA and an Ed25519 signature to verify. WOOD cannot
+use it yet for two reasons: the SSH library it is built on (paramiko, 5.1.0 at the time of writing) does
+not support that key type, and a host must run OpenSSH 10.6 or later to accept it.
 
-What it asks of code written now: do not build the key's type into file names, settings or page text.
-Key generation and rotation take the type as a value, so a new one is a new option and an ordinary
-rotation, not a rewrite.
+The key exchange, which is what protects a recorded session from being decrypted later, is already a
+post-quantum hybrid (ML-KEM with X25519) whenever the host runs OpenSSH 10.0 or later.
+
+What it asks of code written now:
+
+- Do not build the key's type into file names, settings or page text. Key generation and rotation take
+  the type as a value, so a new one is a new option and an ordinary rotation, not a rewrite.
+- Rotation must allow two keys of different types at once, because hosts will accept the new type at
+  different times. Some may never accept it, so a key can be set per host.
+- Record what each connection negotiated (key exchange, key type, the server's version), so the page can
+  say which hosts are ready for a newer key.
 
 ### Notifications per user
 
