@@ -10,11 +10,29 @@ chosen. Nothing in this file is a promise or a date.
 
 Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not here.
 
-1. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
+1. **Styles: density, text size and font.** The other half of how the pages look, kept apart from
+   themes. The notes on it are under "Styles" below.
+2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button were the first parts of this.
-2. **A rewrite of the documentation**, as the last step before 1.0.
+3. **More ready-made presets for common homelab apps.** pfSense and Blue Iris each have a preset that
+   knows how to ask the app for its version. The same for other apps people commonly run, so that
+   tracking one is a name and an address, not a probe to work out.
+4. **A rewrite of the documentation**, as the last step before 1.0.
 
-Smaller things:
+### Styles
+
+A theme is colours only, on purpose. Row height, text size and font would be a second kind of file, a
+style, chosen separately, so that any theme can be combined with any style.
+
+What it asks of code written now:
+
+- **A theme file holds colours and nothing else.** Anything else in one is refused, so a later style
+  setting cannot collide with what people have already written in their themes.
+- **The pages keep sizes and fonts apart from colours.** Colours come from the one shared sheet; a style
+  would be a second sheet beside it, with its own setting (`style:`) next to `theme:` in `config.yaml` and
+  in a user's file.
+
+### Smaller things
 
 - The install scripts expect the public key in a file named `id_ed25519.pub`, a name that assumes a kind
   of key.
@@ -46,19 +64,6 @@ What it asks of code written now:
 - **The personal filter is not a starting point for this.** It is lifted by the user with `?all=1`, and a
   hidden item can still be opened. A restriction would be a separate check, made before the filter, that
   the user cannot lift.
-
-### Styles: density, text size and font
-
-A theme is colours only, on purpose. Row height, text size and font would be a second kind of file, a
-style, chosen separately, so that any theme can be combined with any style.
-
-What it asks of code written now:
-
-- **A theme file holds colours and nothing else.** Anything else in one is refused, so a later style
-  setting cannot collide with what people have already written in their themes.
-- **The pages keep sizes and fonts apart from colours.** Colours come from the one shared sheet; a style
-  would be a second sheet beside it, with its own setting (`style:`) next to `theme:` in `config.yaml` and
-  in a user's file.
 
 ### Post-quantum SSH keys
 

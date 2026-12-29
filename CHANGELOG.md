@@ -3,7 +3,7 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.5.0
 
 - **Themes**: the colours of the pages can be changed. Twenty-two themes come with What's Out of Date,
   each as a light and a dark one: Default, Solarized, High Contrast, two colour-blind friendly sets, Blue,
