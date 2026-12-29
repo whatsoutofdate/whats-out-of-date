@@ -138,14 +138,21 @@ def menu_script():
 
 
 @app.get("/theme.css")
-def theme_sheet(request: Request):
+def theme_sheet(request: Request, theme: str = ""):
     """The colours every page loads. Anyone may fetch it, the login page included, so it works out for
-    itself who is asking: a signed-in user gets the theme they chose, everyone else the default one."""
-    who = None
+    itself who is asking: a signed-in user gets the theme they chose, everyone else the default one.
+    ?theme=<file name> gives that theme instead, for the preview in the theme chooser; ?theme=default
+    gives the default for everyone. Only someone who may see the list of themes can ask for one."""
+    who, asked = None, theme.strip().lower()
     authorization, cookie = request.headers.get("authorization", ""), request.cookies.get(authmod.COOKIE, "")
     if not auth.off and (cookie or authorization.lower().startswith("basic ")):
         who = auth.identify(authorization, "", cookie, _client(request))[1]
     theme, known = _theme_for(who)
+    if asked and (auth.off or who):
+        if asked == "default":
+            theme = themes.find(engine.settings.get("theme"), known)
+        elif asked in known:
+            theme = known[asked]
     return Response(themes.css(theme, known), media_type="text/css", headers={"Cache-Control": "no-store"})
 
 

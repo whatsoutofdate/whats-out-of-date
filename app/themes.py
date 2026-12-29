@@ -42,6 +42,7 @@ MODES = ("light", "dark")
 COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,60}$")
 MAX_NAME = 60
+MAX_BYTES = 16 * 1024      # a theme is a name and twelve colours; the ones that come with WOOD are about 1 KB
 
 
 def theme_id(file_name: str) -> str:
@@ -50,7 +51,14 @@ def theme_id(file_name: str) -> str:
 
 def parse(text, ident: str = "") -> dict:
     """A theme from the text of its file: {name, mode, colors}. Raises ValueError saying what is wrong."""
+    if isinstance(text, str):
+        # checked before anything reads the text as YAML, so an oversized or binary file is never parsed
+        if len(text.encode("utf-8", "replace")) > MAX_BYTES:
+            raise ValueError(f"too big for a theme file: the limit is {MAX_BYTES // 1024} KB")
+        if any(ord(ch) < 32 and ch not in "\t\n\r" for ch in text):
+            raise ValueError("not a theme file: it holds characters that are not text")
     try:
+        # safe_load builds only plain values (text, numbers, lists, maps); it cannot run or load anything
         data = yaml.safe_load(text) if isinstance(text, str) else text
     except yaml.YAMLError as e:
         raise ValueError(f"not valid YAML: {str(e).splitlines()[0]}") from None
@@ -97,8 +105,10 @@ def _read(folder: str, source: str, found: dict, problems: list):
             problems.append(f"{FOLDER}/{os.path.basename(path)}: the file name may hold only letters, digits, dots, dashes and underscores")
             continue
         try:
+            if os.path.getsize(path) > MAX_BYTES:
+                raise ValueError(f"too big for a theme file: the limit is {MAX_BYTES // 1024} KB")
             with open(path, encoding="utf-8") as f:
-                text = f.read()
+                text = f.read(MAX_BYTES + 1)
             theme = parse(text, ident)
         except (OSError, ValueError) as e:
             problems.append(f"{FOLDER}/{os.path.basename(path)}: {e}")

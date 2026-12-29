@@ -708,7 +708,9 @@ A host with its own `key_file` under `ssh.hosts` is left out of a replacement.
 A theme sets the colours of the pages and nothing else. Twenty-two come with What's Out of Date, each as a
 light and a dark one: Default, Solarized, High Contrast, two colour-blind friendly sets (red-green and
 blue-yellow), Blue, Green, Red, Purple, Amber and Octarine. **Theme**, under your name in the menu, shows
-them with a search box: typing `red` finds Light Red and Dark Red.
+them on a roller, with a picture of your own dashboard in the theme the roller is on. Nothing changes
+until you press **Use this theme**. The search box narrows the roller: typing `octarine` leaves Light
+Octarine and Dark Octarine.
 
 - **The default for everyone** is set by an admin in `config.yaml`, by name or by file name:
 
@@ -723,7 +725,9 @@ them with a search box: typing `red` finds Light Red and Dark Red.
   `data/users/<name>.yaml`. With the login switched off there are no personal themes, only the default.
 
 **A theme of your own** is a file in `config/themes/`. Under **Settings > Configuration**, **New theme
-file** makes one as a copy of the default light theme; it is checked when you save it.
+file** makes one, either as a copy of the default light theme or from a theme file on your computer,
+and lets you give it a name of its own. An uploaded file is checked like any other theme: it must be
+text of at most 16 KB holding a name, a mode and colours, and nothing else is accepted.
 
 ```yaml
 # config/themes/my-theme.yaml
@@ -759,8 +763,8 @@ needs no such file, because an admin can add a theme under any name. In this rel
 by an admin, or on disk; an editor for it in the page is planned next.
 
 **Sharing a theme.** Every theme on the Theme page has a **Download** link that gives you its YAML file.
-To keep a user's theme under a name of its own, download it, change `name:`, and add it with **New theme
-file**. To offer a theme for inclusion, send that file.
+To keep a user's theme under a name of its own, download it and add it with **New theme file**, which
+asks for the new name. To offer a theme for inclusion, send that file.
 
 ## Roadmap
 

@@ -6,6 +6,13 @@
 <title>What's Out of Date</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="theme.css">
+<script>
+// The theme chooser shows this page in a frame as ./?preview=<theme>: paint it in that theme, not the one in use.
+(function () {
+  const theme = new URLSearchParams(location.search).get("preview");
+  if (theme) document.querySelector('link[href="theme.css"]').href = "theme.css?theme=" + encodeURIComponent(theme);
+})();
+</script>
 <style>
 :root{--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
@@ -59,7 +66,7 @@ tr.group td{background:var(--bg);font-size:11.5px;text-transform:uppercase;lette
 tr.item{cursor:pointer}tr.item:hover td{background:var(--chip)}
 .ver{font-family:var(--mono);font-size:13px}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
-.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip);white-space:nowrap}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;background:var(--chip);white-space:nowrap}
 .pill.ok{color:var(--ok)}.pill.info{color:var(--info)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}.pill.maint{color:var(--maint)}
 .pill.solid{background:var(--bad);color:var(--panel)}
 .err{color:var(--bad);font-size:12px;margin-top:3px;max-width:340px;overflow-wrap:anywhere}
@@ -280,7 +287,7 @@ function render() {
     const mover = order ? arrows("item", i.id, mine[0] === i.id, mine[mine.length - 1] === i.id, i.name) : "";
     const kids = filter === "components" || order ? [] : kidsOf(i.id);
     const relies = kids.length ? `<div class="sub">relies on ` + kids.map(c =>
-      `<span${risky(c) ? ' style="color:var(--bad)"' : maint(c) ? ' style="color:var(--maint)"' : ""}>${esc(c.label === "OS" || c.label === "Host OS" ? c.current || c.label : c.label + " " + c.current)}</span>`).join(", ") + `</div>` : "";
+      `<span${risky(c) ? ' style="color:var(--bad);font-weight:600"' : maint(c) ? ' style="color:var(--maint);font-weight:600"' : ""}>${esc(c.label === "OS" || c.label === "Host OS" ? c.current || c.label : c.label + " " + c.current)}</span>`).join(", ") + `</div>` : "";
     const title = filter === "components" && !order ? (byName[i.parent]?.name || i.name) : i.name;
     const installedAge = i.installed_release_date ? `released ${day(i.installed_release_date)}` : "";
     const latestCell = i.latest ? `<div class="ver">${esc(i.latest)}</div><div class="sub">${i.latest_date ? "released " + day(i.latest_date) + " · " + ago(i.latest_date) : ""}</div>`

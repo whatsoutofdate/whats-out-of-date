@@ -140,6 +140,25 @@ def test_a_theme_file_that_cannot_be_used_says_why(text, says):
     assert says in themes.problem(text)
 
 
+def test_a_file_that_is_not_a_theme_is_refused_before_it_is_read_as_yaml(monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("the text was handed to the YAML reader")
+    monkeypatch.setattr(themes.yaml, "safe_load", never)
+    big = GOOD + "# " + "x" * themes.MAX_BYTES + "\n"
+    assert "too big for a theme file: the limit is 16 KB" in themes.problem(big)
+    assert "not text" in themes.problem("PK\x03\x04\x00\x00binary")
+    assert "not text" in themes.problem(GOOD + "\x00")
+
+
+def test_yaml_tricks_in_a_theme_file_get_nowhere():
+    # a tag that asks for a Python object is not built, only refused
+    assert "not valid YAML" in themes.problem('name: !!python/object/apply:os.system ["echo hi"]\nmode: dark\ncolors: {bg: "#fff"}\n')
+    # aliases that would unfold into millions of values stay a few references, and are not colours
+    bomb = "a: &a [x, x, x, x, x, x, x, x]\n" + "".join(f"{c}: &{c} [*{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}, *{p}]\n" for p, c in zip("abcdefg", "bcdefgh"))
+    assert "unknown setting" in themes.problem(bomb + 'name: X\nmode: dark\ncolors: {bg: "#fff"}\n')
+    assert "is not a colour" in themes.problem("name: X\nmode: dark\ncolors: {bg: [1, 2]}\n")
+
+
 def test_only_colours_ever_reach_the_style_sheet():
     known = builtin()
     default = themes.css(None, known)
@@ -193,6 +212,22 @@ def test_the_default_for_everyone_and_a_choice_of_your_own(web, tmp_path):
     assert sam.put("/api/me/theme", headers=H, json={"theme": ""}).json()["theme"] == ""
     assert sam.get("/theme.css").text == red
     assert not (tmp_path / "data" / "users" / "sam.yaml").exists()   # nothing chosen, nothing kept
+
+
+def test_the_chooser_can_ask_for_the_sheet_of_any_theme(web):
+    main, client, pw = web()
+    anyone, admin = client(), signed_in(client, "admin", pw)
+    known = main.engine.themes()[0]
+    assert admin.put("/api/me/theme", headers=H, json={"theme": "dark-red"}).status_code == 200
+    assert admin.get("/theme.css?theme=light-octarine").text == main.themes.css(known["light-octarine"], known)
+    assert admin.get("/theme.css?theme=Light-Octarine").text == main.themes.css(known["light-octarine"], known)
+    assert "prefers-color-scheme" in admin.get("/theme.css?theme=default").text        # the default, not their own choice
+    assert admin.get("/theme.css?theme=no-such").text == admin.get("/theme.css").text == main.themes.css(known["dark-red"], known)
+    assert "color-scheme:dark;" in admin.get("/theme.css").text                         # asking changes nothing
+    assert "prefers-color-scheme" in anyone.get("/theme.css?theme=light-octarine").text  # not signed in: the default only
+    # the dashboard takes the theme to paint itself in from its address, for the chooser's picture
+    page = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    assert '"theme.css?theme=" + encodeURIComponent(theme)' in page and 'get("preview")' in page
 
 
 def test_an_api_key_or_no_login_has_no_theme_of_its_own(web):
@@ -259,6 +294,18 @@ def test_theme_files_are_checked_when_saved_and_a_broken_one_harms_nothing(web, 
     assert "--bg:#101010;" in client().get("/theme.css").text
     r = admin.delete("/api/config/file?name=themes/mine.yaml", headers=H)
     assert r.status_code == 422 and "there is no theme 'Mine'" in r.json()["detail"]
+
+    # an upload goes through the same door: too big, or not a theme, is refused and nothing is written
+    big = GOOD + "# " + "x" * 20000 + "\n"
+    r = admin.put("/api/config/file", headers=H, json={"name": "themes/big.yaml", "text": big})
+    assert r.status_code == 422 and "too big for a theme file" in r.json()["detail"]
+    r = admin.put("/api/config/file", headers=H, json={"name": "themes/notes.yaml", "text": "settings:\n  check_interval_hours: 6\n"})
+    assert r.status_code == 422 and "unknown setting 'settings'" in r.json()["detail"]
+    assert admin.put("/api/config/file", headers=H, json={"name": "themes/../escape.yaml", "text": GOOD}).status_code in (400, 422)
+    assert sorted(f.name for f in (tmp_path / "config" / "themes").iterdir()) == ["mine.yaml"]
+    (tmp_path / "config" / "themes" / "huge.yaml").write_text(big)
+    assert "themes/huge.yaml: too big for a theme file" in " ".join(admin.get("/api/themes").json()["problems"])
+    (tmp_path / "config" / "themes" / "huge.yaml").unlink()
 
     # a file damaged by hand is left out and named; the pages keep working
     (tmp_path / "config" / "themes" / "mine.yaml").write_text("name: Mine\nmode: dark\ncolors: {bg: nonsense}\n")
