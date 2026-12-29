@@ -3,6 +3,11 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
+## Unreleased
+
+- An admin can make a theme the default for everyone with a button on the Theme page, instead of editing
+  `config.yaml`.
+
 ## 0.5.0
 
 - **Themes**: the colours of the pages can be changed. Twenty-two themes come with What's Out of Date,

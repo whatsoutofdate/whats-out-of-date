@@ -243,6 +243,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
         <div><div class="name" id="themeName"></div><div class="sub" id="themeSub"></div></div>
         <div class="row mid">
           <button id="themeUse" class="primary">Use this theme</button>
+          <button id="themeAll">Make it the default for everyone</button>
           <button id="themeEdit">Change its colours</button>
           <a id="themeGet" download>Download</a>
         </div>
@@ -374,8 +375,8 @@ function showThemes(keep) {
   const d = themeData, fallback = themeDefaultName() || "light or dark, to match the device";
   $("#themeNote").innerHTML = d.can_choose
     ? `Roll through the themes to see each one on your dashboard below. Your choice applies while you are signed in. The login page, and anyone who has not chosen, gets the default: <b>${esc(fallback)}</b>.`
-      + (me.role === "admin" ? ` To change the default for everyone, set <code>theme:</code> under <code>settings:</code> in config.yaml, for example <code>theme: Dark Red</code>.` : "")
-    : `Roll through the themes to see each one on your dashboard below. Without a login there are no personal themes: the theme for everyone is <code>theme:</code> under <code>settings:</code> in config.yaml, for example <code>theme: Dark Red</code>. It is now <b>${esc(fallback)}</b>.`;
+      + (me.role === "admin" ? ` To change that default, roll to a theme and press <b>Make it the default for everyone</b>.` : "")
+    : `Roll through the themes to see each one on your dashboard below. Without a login there are no personal themes, only the theme for everyone: roll to one and press <b>Make it the default for everyone</b>. It is now <b>${esc(fallback)}</b>. To go back to following each device, take <code>theme:</code> out of <code>settings:</code> in config.yaml.`;
   $("#themeProblems").style.display = d.problems.length ? "" : "none";
   $("#themeProblems").innerHTML = d.problems.map(p => `<li>${esc(p)}</li>`).join("");
   themeList = themeEntries();
@@ -447,6 +448,11 @@ function rollPaint() {
   $("#themeUse").style.display = themeData.can_choose && t ? "" : "none";
   $("#themeUse").disabled = id === used;
   $("#themeUse").textContent = id === used ? "In use" : "Use this theme";
+  // an admin can make the theme the roller is on the default for everyone, or take the default away again
+  const isDefault = id === (themeData.default || ""), all = $("#themeAll");
+  all.style.display = me.role === "admin" && t && !(id === "" && !themeData.default) ? "" : "none";
+  all.disabled = id !== "" && isDefault;
+  all.textContent = id === "" ? "Remove the default for everyone" : isDefault ? "The default for everyone" : "Make it the default for everyone";
   const full = themeData.themes.find(x => x.id === id);
   $("#themeEdit").style.display = full && full.can_edit ? "" : "none";
   $("#themeGet").style.display = id ? "" : "none";
@@ -611,6 +617,18 @@ $("#teSave").onclick = async () => {
   } catch (e) { say("#teMsg", e.message, "bad"); }
 };
 
+$("#themeAll").onclick = async () => {
+  const t = themeList.find(x => x.id === themeOn);
+  if (!t) return;
+  const ask = themeOn === "" ? "Remove the default theme? The login page, and everyone who has not chosen a theme, will get light or dark to match their device."
+    : `Make ${t.name} the default theme? The login page, and everyone who has not chosen a theme of their own, will get it.`;
+  if (!confirm(ask + " This changes settings.theme in config.yaml.")) return;
+  try {
+    await api("api/config/theme", "PUT", {theme: themeOn});
+    document.querySelector('link[href^="theme.css"]').href = "theme.css?" + Date.now();   // this page may be one of those it changes
+    themeData = await api("api/themes"); showThemes(true); say("#themeMsg", "Done.", "ok");
+  } catch (e) { say("#themeMsg", e.message, "bad"); }
+};
 async function loadThemes() {
   try { themeData = await api("api/themes"); showThemes(false); themeFit(); }
   catch (e) { say("#themeMsg", e.message, "bad"); }

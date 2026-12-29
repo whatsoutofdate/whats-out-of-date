@@ -708,6 +708,40 @@ def config_order(body: Order):
     return {"ok": True, "error": engine.config_error}
 
 
+@app.put("/api/config/theme")
+def config_theme(body: ThemeChoice):
+    """Set the default theme for everyone, the login page included, as settings.theme in config.yaml.
+    An empty name takes the setting out, and the pages follow each device again. Admins only."""
+    known, _ = engine.themes()
+    chosen = themes.find(body.theme, known)
+    if body.theme.strip() and not chosen:
+        raise HTTPException(400, "There is no such theme.")
+    name = chosen["name"] if chosen else ""
+    try:
+        old = files.read(files.main)
+        text = configfiles.set_theme(old, name)
+        before, after = yaml.safe_load(old) or {}, yaml.safe_load(text) or {}
+        before_settings, after_settings = dict(before.get("settings") or {}), dict(after.get("settings") or {})
+        before_settings.pop("theme", None)
+        wanted = after_settings.pop("theme", None)
+        rest = lambda doc: {k: v for k, v in doc.items() if k != "settings"}   # noqa: E731
+        if before_settings != after_settings or rest(before) != rest(after) or (wanted or "") != name:
+            raise ValueError("the theme could not be written without changing something else in config.yaml: set `settings.theme` by hand")
+    except yaml.YAMLError as e:
+        raise HTTPException(400, f"config.yaml could not be read: {e}")
+    except ValueError as e:
+        raise _bad(e)
+    problem = _problem(files.main, text)
+    if problem:
+        raise HTTPException(422, problem)
+    try:
+        files.write(files.main, text)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True, "default": chosen["id"] if chosen else ""}
+
+
 @app.post("/api/config/validate")
 def config_validate(body: FileText):
     try:

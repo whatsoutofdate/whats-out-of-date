@@ -712,7 +712,9 @@ them on a roller, with a picture of your own dashboard in the theme the roller i
 until you press **Use this theme**. The search box narrows the roller: typing `octarine` leaves Light
 Octarine and Dark Octarine.
 
-- **The default for everyone** is set by an admin in `config.yaml`, by name or by file name:
+- **The default for everyone** is set by an admin. On the Theme page, roll to a theme and press **Make it
+  the default for everyone**. That writes one line in `config.yaml`, which you can also write yourself,
+  by name or by file name:
 
   ```yaml
   settings:

@@ -138,6 +138,30 @@ def set_group_order(text: str, groups: list) -> str:
     return "\n".join(lines[:block_at] + head + block + tail + lines[block_end:])
 
 
+def set_theme(text: str, name) -> str:
+    """Return config.yaml's text with settings.theme set to `name`, or taken out when name is empty.
+    Only that one line is written: every other line, comment and blank line stays as it was."""
+    lines = text.split("\n")
+    top = next((n for n, line in enumerate(lines) if re.match(r"settings:\s*(#.*)?$", line)), None)
+    if top is None and re.search(r"^settings:\s*\S", text, re.M):
+        raise ValueError("`settings:` is written on one line in config.yaml: put its entries on lines of their own first")
+    if top is None:                       # no settings section yet: start one at the top of the file
+        return text if not name else "\n".join(["settings:", f"  theme: {_scalar(name)}", ""] + lines)
+
+    def is_content(line):
+        return bool(line.strip()) and not line.lstrip().startswith("#")
+
+    end = next((n for n in range(top + 1, len(lines)) if is_content(lines[n]) and not lines[n].startswith((" ", "\t"))), len(lines))
+    first = next((lines[n] for n in range(top + 1, end) if is_content(lines[n])), None)
+    indent = first[:len(first) - len(first.lstrip())] if first is not None else "  "
+    if "\t" in indent:
+        raise ValueError("config.yaml is indented with tabs under `settings:`")
+    key = next((n for n in range(top + 1, end) if re.match(re.escape(indent) + r"theme:", lines[n])), None)
+    new = [f"{indent}theme: {_scalar(name)}"] if name else []
+    if key is None:
+        return "\n".join(lines[:top + 1] + new + lines[top + 1:])
+    return "\n".join(lines[:key] + new + lines[key + 1:])
+
 
 # ------------------------------------------------------------------ files
 # ------------------------------------------------------------------ a user's own view

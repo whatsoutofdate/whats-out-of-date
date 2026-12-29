@@ -230,6 +230,36 @@ def test_the_chooser_can_ask_for_the_sheet_of_any_theme(web):
     assert '"theme.css?theme=" + encodeURIComponent(theme)' in page and 'get("preview")' in page
 
 
+def test_an_admin_sets_the_default_for_everyone_with_a_button(web, tmp_path):
+    main, client, pw = web()
+    anyone, admin = client(), signed_in(client, "admin", pw)
+    config = tmp_path / "config" / "config.yaml"
+    text = "# my notes\nsettings:\n  # how often\n  check_interval_hours: 6   # hours\n\nitems:\n  - {name: Thing, preset: manual}\n"
+    assert admin.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": text}).status_code == 200
+    assert admin.post("/api/users", headers=H, json={"name": "Sam", "role": "viewer", "password": "Sams-password-1"}).status_code == 200
+    sam = signed_in(client, "Sam", "Sams-password-1")
+
+    assert admin.put("/api/config/theme", headers=H, json={"theme": "dark-red"}).json() == {"ok": True, "default": "dark-red"}
+    assert config.read_text() == text.replace("settings:\n", "settings:\n  theme: Dark Red\n")          # one line added, nothing else touched
+    assert "color-scheme:dark;" in anyone.get("/theme.css").text and admin.get("/api/themes").json()["default"] == "dark-red"
+    assert admin.put("/api/config/theme", headers=H, json={"theme": "Light Octarine"}).status_code == 200
+    assert config.read_text() == text.replace("settings:\n", "settings:\n  theme: Light Octarine\n")    # the line is replaced, not added twice
+    assert admin.put("/api/config/theme", headers=H, json={"theme": ""}).json() == {"ok": True, "default": ""}
+    assert config.read_text() == text and "prefers-color-scheme" in anyone.get("/theme.css").text
+
+    assert admin.put("/api/config/theme", headers=H, json={"theme": "no-such"}).status_code == 400
+    assert sam.put("/api/config/theme", headers=H, json={"theme": "dark-red"}).status_code == 403            # admins only
+    assert anyone.put("/api/config/theme", headers=H, json={"theme": "dark-red"}).status_code == 401
+    assert config.read_text() == text
+
+    # a file with no settings section gets one; settings written on one line are left for a person to sort out
+    assert main.configfiles.set_theme("items: []\n", "Dark Red") == "settings:\n  theme: Dark Red\n\nitems: []\n"
+    assert main.configfiles.set_theme("items: []\n", "") == "items: []\n"
+    assert main.configfiles.set_theme("settings:\n    cve_interval_hours: 4\n", "Dark Red") == "settings:\n    theme: Dark Red\n    cve_interval_hours: 4\n"
+    with pytest.raises(ValueError, match="written on one line"):
+        main.configfiles.set_theme("settings: {check_interval_hours: 6}\n", "Dark Red")
+
+
 def test_an_api_key_or_no_login_has_no_theme_of_its_own(web):
     main, client, pw = web()
     admin = signed_in(client, "admin", pw)
