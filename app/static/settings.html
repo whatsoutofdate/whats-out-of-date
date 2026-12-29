@@ -5,17 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings - What's Out of Date</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="theme.css">
 <style>
-:root{
-  --bg:#f4f5f7;--panel:#fff;--line:#e1e4ea;--text:#1c2330;--muted:#667085;
-  --ok:#1f8a5b;--info:#2563b8;--warn:#b7690f;--bad:#c2372d;--chip:#eef0f4;--accent:#1c2330;
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --y-key:#1d5fb4;--y-str:#17754c;--y-num:#a3560a;--y-var:#7a3fc4;--y-anchor:#b0306a;
-}
-@media (prefers-color-scheme:dark){:root{
-  --bg:#12151b;--panel:#1a1f28;--line:#2a313d;--text:#e6e9ef;--muted:#8b95a7;
-  --ok:#4cc38a;--info:#6ea8f7;--warn:#e5a04a;--bad:#f0776c;--chip:#242b36;--accent:#e6e9ef;
-  --y-key:#7fb4f9;--y-str:#7fd6a4;--y-num:#eda95a;--y-var:#c3a6ff;--y-anchor:#f28db2;}}
+:root{--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 h1{font-size:20px;margin:0;letter-spacing:-.01em}
@@ -33,6 +25,15 @@ h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:10px}
 .spacer{flex:1}
 main{padding:10px 28px 60px;max-width:1080px}
 section{display:none}section.on{display:block}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:14px}
+.theme{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.theme.on{outline:2px solid var(--info);outline-offset:1px}
+.theme .sw{border:1px solid;border-radius:8px;padding:10px}
+.theme .sw>div{border:1px solid;border-radius:6px;padding:8px 10px;display:flex;align-items:center;gap:6px;font-size:13px}
+.theme .sw i{flex:1;height:8px;border-radius:4px;min-width:14px}
+.theme .sw u{display:inline-block;width:10px;height:10px;border-radius:50%;margin-left:3px}
+.theme .name{font-weight:600}
+.theme .row{gap:8px;margin:0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
 .card h2{font-size:15px;margin:0 0 4px}
 .card p{color:var(--muted);margin:0 0 12px;font-size:13px;max-width:78ch}
@@ -103,6 +104,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
       <div><label for="file">File</label><select id="file"></select></div>
       <button id="newItems">New items file</button>
       <button id="newPreset">New preset file</button>
+      <button id="newTheme">New theme file</button>
       <div class="spacer"></div>
       <button id="delFile" class="danger" style="display:none">Delete this file</button>
     </div>
@@ -193,6 +195,19 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
   </div>
 </section>
 
+<section id="s-theme">
+  <div class="card">
+    <h2>Choose a theme</h2>
+    <p id="themeNote"></p>
+    <ul id="themeProblems" style="display:none;margin:0 0 10px;padding-left:20px;color:var(--warn)"></ul>
+    <div class="row mid">
+      <input id="themeFind" type="search" placeholder="Search, for example red or dark" aria-label="Search the themes" style="flex:1 1 220px;max-width:320px">
+      <div class="msg" id="themeMsg" role="status" style="margin:0"></div>
+    </div>
+    <div id="themeList" class="themes"></div>
+  </div>
+</section>
+
 <section id="s-account">
   <div class="card">
     <h2>Your password</h2>
@@ -240,7 +255,7 @@ async function generated(id, title, advice) {
 const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
 
 // ---- tabs
-const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["ssh", "SSH keys", true], ["keys", "API keys", true], ["users", "Users", true], ["account", "Change password", false]];
+const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["ssh", "SSH keys", true], ["keys", "API keys", true], ["users", "Users", true], ["theme", "Theme", false], ["account", "Change password", false]];
 function show(name) {
   if (name !== "config" && !leaveEditor()) return;
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
@@ -248,8 +263,51 @@ function show(name) {
   $("#pageTitle").textContent = TABS.find(t => t[0] === name)[1];
   woodMenu.active("settings", name);
   history.replaceState(null, "", "#" + name);
-  ({config: loadFiles, secrets: loadSecrets, ssh: loadSshKey, users: loadUsers, keys: loadKeys, account: () => {}})[name]();
+  ({config: loadFiles, secrets: loadSecrets, ssh: loadSshKey, users: loadUsers, keys: loadKeys, theme: loadThemes, account: () => {}})[name]();
 }
+
+// ---- themes
+const THEME_KEYS = ["bg", "panel", "line", "text", "muted", "chip", "accent", "ok", "info", "warn", "bad", "maint"];
+let themeData = null;
+function themePreview(c) {
+  const dots = ["ok", "info", "warn", "bad", "maint"].map(k => `<u style="background:${esc(c[k])}"></u>`).join("");
+  return `<div class="sw" style="background:${esc(c.bg)};border-color:${esc(c.line)}"><div style="background:${esc(c.panel)};border-color:${esc(c.line)};color:${esc(c.text)}">
+    <b>Aa</b><span style="color:${esc(c.muted)}">text</span><i style="background:${esc(c.accent)}"></i><span>${dots}</span></div></div>`;
+}
+function showThemes() {
+  const d = themeData, q = $("#themeFind").value.trim().toLowerCase(), mine = (me.name || "").toLowerCase();
+  const fallback = d.default ? d.themes.find(t => t.id === d.default) : null;
+  $("#themeNote").innerHTML = d.can_choose
+    ? `Your choice applies while you are signed in. The login page, and anyone who has not chosen, gets the default: <b>${fallback ? esc(fallback.name) : "light or dark, to match the device"}</b>.`
+      + (me.role === "admin" ? ` To change the default for everyone, set <code>theme:</code> under <code>settings:</code> in config.yaml, for example <code>theme: Dark Red</code>.` : "")
+    : `Without a login there are no personal themes. The theme for everyone is <code>theme:</code> under <code>settings:</code> in config.yaml, for example <code>theme: Dark Red</code>. It is now <b>${fallback ? esc(fallback.name) : "light or dark, to match the device"}</b>.`;
+  $("#themeProblems").style.display = d.problems.length ? "" : "none";
+  $("#themeProblems").innerHTML = d.problems.map(p => `<li>${esc(p)}</li>`).join("");
+  // a user's own file is only shown to others once it has been changed from the copy it starts as
+  const shown = d.themes.filter(t => !(t.untouched && t.id !== mine))
+    .filter(t => !q || [t.name, t.id, t.mode, t.owner].join(" ").toLowerCase().includes(q));
+  const kind = t => t.source === "user" ? (t.id === mine ? "your own theme" : "made by " + esc(t.owner)) : t.source === "custom" ? "added here" : "";
+  const tile = t => `<div class="theme${d.mine === t.id ? " on" : ""}">${themePreview(t.colors)}
+    <div><div class="name">${esc(t.name)}</div><div class="sub">${[t.mode, kind(t)].filter(Boolean).join(" · ")}</div></div>
+    <div class="row mid">${d.can_choose ? (d.mine === t.id ? `<b style="color:var(--ok)">In use</b>` : `<button data-use="${esc(t.id)}">Use</button>`) : ""}
+      <a href="api/themes/${encodeURIComponent(t.id)}/download" download>Download</a></div></div>`;
+  const none = d.can_choose && !q ? `<div class="theme${d.mine ? "" : " on"}"><div class="sw" style="border-color:var(--line)"><div style="border-color:var(--line)"><b>Aa</b><span class="sub">the default</span></div></div>
+    <div><div class="name">Default</div><div class="sub">${fallback ? "what everyone gets: " + esc(fallback.name) : "light or dark, to match your device"}</div></div>
+    <div class="row mid">${d.mine ? `<button data-use="">Use</button>` : `<b style="color:var(--ok)">In use</b>`}</div></div>` : "";
+  $("#themeList").innerHTML = none + shown.map(tile).join("") || `<div class="sub">No theme matches that.</div>`;
+  $("#themeList").querySelectorAll("button[data-use]").forEach(b => b.onclick = async () => {
+    try {
+      await api("api/me/theme", "PUT", {theme: b.dataset.use});
+      document.querySelector('link[href^="theme.css"]').href = "theme.css?" + Date.now();   // repaint this page now
+      themeData = await api("api/themes"); showThemes(); say("#themeMsg", "Done.", "ok");
+    } catch (e) { say("#themeMsg", e.message, "bad"); }
+  });
+}
+async function loadThemes() {
+  try { themeData = await api("api/themes"); showThemes(); }
+  catch (e) { say("#themeMsg", e.message, "bad"); }
+}
+$("#themeFind").oninput = () => { if (themeData) showThemes(); };
 
 // ---- configuration files
 const dirty = () => $("#editor").value !== loadedText;
@@ -389,7 +447,7 @@ function showHints(hints) {
 async function openFile(name) {
   const f = await api("api/config/file?name=" + encodeURIComponent(name));
   currentFile = name; loadedText = f.text; $("#editor").value = f.text; markDirty(); say("#cfgMsg", "");
-  $("#delFile").style.display = /^(items|presets)\//.test(name) ? "" : "none";
+  $("#delFile").style.display = /^(items|presets|themes)\//.test(name) ? "" : "none";
 }
 $("#file").onchange = async () => { if (leaveEditor()) await openFile($("#file").value); else $("#file").value = currentFile; };
 $("#editor").addEventListener("input", markDirty);
@@ -431,6 +489,23 @@ $("#newPreset").onclick = async () => {
   name = "presets/" + name.trim().replace(/\.ya?ml$/i, "") + ".yaml";
   const text = "# Your own presets. Each entry is a preset name; see the README for the fields.\n# myapp:\n#   detect: {type: http, url: '{url}/api/status', json: app.version}\n#   latest: {type: github_release, repo: owner/myapp}\n";
   try {
+    await api("api/config/file", "PUT", {name, text});
+    await loadFiles(name); say("#cfgMsg", "Created " + name + ".", "ok");
+  } catch (e) { say("#cfgMsg", e.message, "bad"); }
+};
+$("#newTheme").onclick = async () => {
+  if (!leaveEditor()) return;
+  let name = prompt("File name for the new theme (letters, digits, dashes). It starts as a copy of the default light theme:", "my-theme");
+  if (!name) return;
+  name = "themes/" + name.trim().toLowerCase().replace(/\.ya?ml$/i, "") + ".yaml";
+  try {
+    const all = (await api("api/themes")).themes;
+    const from = all.find(t => t.id === "light-default") || all[0];
+    const text = "# A theme of your own. Change the name and the colours, then pick it under Theme in the menu.\n"
+      + "# A colour is written in quotes, because without them everything after the # is a comment.\n"
+      + "# mode is light or dark: it tells the browser how to draw scroll bars and form fields.\n"
+      + "name: \"My theme\"\nmode: " + from.mode + "\ncolors:\n"
+      + THEME_KEYS.map(k => "  " + (k + ":").padEnd(8) + "\"" + from.colors[k] + "\"").join("\n") + "\n";
     await api("api/config/file", "PUT", {name, text});
     await loadFiles(name); say("#cfgMsg", "Created " + name + ".", "ok");
   } catch (e) { say("#cfgMsg", e.message, "bad"); }

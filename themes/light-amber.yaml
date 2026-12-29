@@ -1,0 +1,18 @@
+# Light Amber, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light Amber"
+mode: light
+colors:
+  bg:     "#f7f5f0"   # the page behind everything
+  panel:  "#fefdfb"   # cards, tables and the menu
+  line:   "#e2dbd0"   # borders and dividing lines
+  text:   "#2f2513"   # ordinary text
+  muted:  "#736957"   # less important text
+  chip:   "#f1ebe2"   # the background of a status pill, and of a row under the pointer
+  accent: "#815a18"   # the main button and the selected menu entry
+  ok:     "#1b7950"   # up to date, supported
+  info:   "#2563b8"   # an update is available
+  warn:   "#9d5a0d"   # worth a look
+  bad:    "#c2372d"   # end of life, CVEs, errors
+  maint:  "#7a3fc4"   # maintenance mode

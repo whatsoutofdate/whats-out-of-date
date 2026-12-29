@@ -1,0 +1,18 @@
+# Dark Blue, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark Blue"
+mode: dark
+colors:
+  bg:     "#0e131b"   # the page behind everything
+  panel:  "#171e28"   # cards, tables and the menu
+  line:   "#2e3848"   # borders and dividing lines
+  text:   "#e2e7ee"   # ordinary text
+  muted:  "#96a1b0"   # less important text
+  chip:   "#242e3d"   # the background of a status pill, and of a row under the pointer
+  accent: "#89b4f0"   # the main button and the selected menu entry
+  ok:     "#4cc38a"   # up to date, supported
+  info:   "#6ea8f7"   # an update is available
+  warn:   "#e5a04a"   # worth a look
+  bad:    "#f0776c"   # end of life, CVEs, errors
+  maint:  "#b794f6"   # maintenance mode

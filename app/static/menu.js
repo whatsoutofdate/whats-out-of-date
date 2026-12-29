@@ -61,6 +61,7 @@ body.viewer #menu .adminonly{display:none}
     <div class="grow"></div>
     <details data-section="user"><summary id="menuUser">Account</summary>
       ${entry("order", "", "Reorder dashboard")}
+      <a href="settings#theme" data-kind="settings" data-key="theme">Theme</a>
       <a href="settings#account" data-kind="settings" data-key="account">Change password</a>
       <a href="login" data-kind="signout" data-key="" id="menuSignOut">Sign out</a></details>`;
   document.body.prepend(menu, shade, bar);

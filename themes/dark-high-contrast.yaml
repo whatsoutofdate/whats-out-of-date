@@ -1,0 +1,19 @@
+# Dark High Contrast, a theme that comes with What's Out of Date.
+# White on black, with every colour at a contrast of at least 7 to 1.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark High Contrast"
+mode: dark
+colors:
+  bg:     "#000000"   # the page behind everything
+  panel:  "#000000"   # cards, tables and the menu
+  line:   "#ffffff"   # borders and dividing lines
+  text:   "#ffffff"   # ordinary text
+  muted:  "#d0d0d0"   # less important text
+  chip:   "#1f1f1f"   # the background of a status pill, and of a row under the pointer
+  accent: "#ffffff"   # the main button and the selected menu entry
+  ok:     "#5dfc9a"   # up to date, supported
+  info:   "#8cc4ff"   # an update is available
+  warn:   "#ffc24d"   # worth a look
+  bad:    "#ff8a80"   # end of life, CVEs, errors
+  maint:  "#d8b4ff"   # maintenance mode

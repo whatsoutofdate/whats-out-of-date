@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from . import auth as authmod
-from . import configfiles, notify, sources, sshkeys, validate, vuln
+from . import configfiles, notify, sources, sshkeys, themes, validate, vuln
 from .auth import Auth
 from .engine import Engine, short
 from .util import env_names
@@ -27,7 +27,7 @@ HERE = os.path.dirname(__file__)
 engine = Engine(os.environ.get("WOOD_CONFIG", "/config/config.yaml"), os.environ.get("WOOD_DATA", "/data"))
 auth = Auth(engine.data_dir, os.environ.get("WOOD_AUTH", ""))  # see auth.py: generated password unless WOOD_AUTH says otherwise
 files = configfiles.Files(engine.config_path, engine.data_dir)
-OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login"}
+OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login", "/theme.css"}
 # Read-only status for a Homer card or a Home Assistant sensor. They name every tracked item, so they
 # need a login or an API key too, unless WOOD_PUBLIC_STATUS=true.
 STATUS_PATHS = {"/api/containers", "/api/v1/checks/", "/api/summary"}
@@ -35,8 +35,8 @@ PUBLIC_STATUS = os.environ.get("WOOD_PUBLIC_STATUS", "").strip().lower() in ("1"
 if PUBLIC_STATUS:
     OPEN_PATHS |= STATUS_PATHS
 PAGES = {"/", "/settings"}
-# What a viewer may do besides read: start checks, sign out, change their own password.
-VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order)$")
+# What a viewer may do besides read: start checks, sign out, change their own password, order and theme.
+VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order|me/theme)$")
 ADMIN_ONLY_READS = ("/api/users", "/api/keys", "/api/config", "/api/secrets")
 
 
@@ -137,6 +137,18 @@ def menu_script():
     return FileResponse(os.path.join(HERE, "static", "menu.js"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/theme.css")
+def theme_sheet(request: Request):
+    """The colours every page loads. Anyone may fetch it, the login page included, so it works out for
+    itself who is asking: a signed-in user gets the theme they chose, everyone else the default one."""
+    who = None
+    authorization, cookie = request.headers.get("authorization", ""), request.cookies.get(authmod.COOKIE, "")
+    if not auth.off and (cookie or authorization.lower().startswith("basic ")):
+        who = auth.identify(authorization, "", cookie, _client(request))[1]
+    theme, known = _theme_for(who)
+    return Response(themes.css(theme, known), media_type="text/css", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/login")
 def login_page():
     return _page("login.html")
@@ -200,6 +212,96 @@ def _view(request: Request) -> dict:
     return configfiles.load_view(engine.data_dir, who.name) if _has_view(who) else {}
 
 
+def _theme_for(who) -> tuple:
+    """(the theme this person sees, every theme). Their own choice if they are signed in and made one,
+    otherwise the default set in config.yaml; None means the built-in default, which follows the device."""
+    known, _ = engine.themes()
+    mine = configfiles.load_view(engine.data_dir, who.name).get("theme") if _has_view(who) else None
+    return themes.find(mine, known) or themes.find(engine.settings.get("theme"), known), known
+
+
+def _family(theme: dict) -> tuple:
+    """Sort key that keeps Light Red beside Dark Red, with the themes that come with WOOD first."""
+    words = theme["name"].split()
+    rest = " ".join(words[1:]) if len(words) > 1 and words[0].lower() in ("light", "dark") else theme["name"]
+    return ({"builtin": 0, "custom": 1, "user": 2}[theme["source"]], rest.casefold() != "default", rest.casefold(), theme["mode"] != "light")
+
+
+@app.get("/api/themes")
+def list_themes(request: Request):
+    who = request.state.who
+    known, problems = engine.themes()
+    owners = {} if auth.off else {u["name"].casefold(): u["name"] for u in auth.users() if u["role"] != "admin"}
+    out = []
+    for t in known.values():
+        owner = owners.get(t["id"], "") if t["source"] == "custom" else ""
+        out.append({"id": t["id"], "name": t["name"], "mode": t["mode"], "source": "user" if owner else t["source"],
+                    "owner": owner, "untouched": bool(owner) and themes.same_colours(t, known),
+                    "colors": themes.colours(t, known)})
+    out.sort(key=_family)
+    mine = themes.find(_view(request).get("theme"), known)
+    default = themes.find(engine.settings.get("theme"), known)
+    return {"themes": out, "mine": mine["id"] if mine else "", "default": default["id"] if default else "",
+            "can_choose": _has_view(who), "problems": problems if who.admin else []}
+
+
+class ThemeChoice(BaseModel):
+    theme: str = ""
+
+
+@app.put("/api/me/theme")
+def my_theme(body: ThemeChoice, request: Request):
+    """The signed-in user's own theme. An empty name goes back to the default."""
+    who = request.state.who
+    if not _has_view(who):
+        raise HTTPException(400, "Only a signed-in user can choose a theme of their own. The default for everyone is "
+                                 "settings.theme in config.yaml.")
+    known, _ = engine.themes()
+    chosen = themes.find(body.theme, known)
+    if body.theme.strip() and not chosen:
+        raise HTTPException(400, f"There is no theme {body.theme!r}.")
+    view = _view(request)
+    view["theme"] = chosen["id"] if chosen else None
+    configfiles.save_view(engine.data_dir, who.name, view)
+    return {"ok": True, "theme": chosen["id"] if chosen else ""}
+
+
+@app.get("/api/themes/{ident}/download")
+def theme_download(ident: str):
+    """A theme as its YAML file, to share or to rename and add as a theme of your own."""
+    known, _ = engine.themes()
+    theme = known.get(ident.casefold())
+    if not theme:
+        raise HTTPException(404, "No such theme.")
+    with open(theme["path"], encoding="utf-8") as f:
+        text = f.read()
+    return Response(text, media_type="text/yaml; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="{theme["id"]}.yaml"', "Cache-Control": "no-store"})
+
+
+def _user_theme_files():
+    """Every user who is not an admin has a theme file of their own, config/themes/<name>.yaml, made
+    here when it is missing. It starts as a copy of the default light theme. An admin needs none:
+    they can add a theme under any name."""
+    if auth.off or not files.writable():
+        return
+    known, _ = engine.themes()
+    for user in auth.users():
+        ident = user["name"].casefold()
+        if user["role"] == "admin" or ident in known:
+            continue
+        name = f"{themes.FOLDER}/{ident}.yaml"
+        if any(os.path.exists(os.path.join(files.folder, themes.FOLDER, ident + ext)) for ext in (".yaml", ".yml")):
+            continue                                    # there, but it cannot be read: the hints say why
+        try:
+            files.write(name, themes.starter(user["name"], known))
+        except (ValueError, OSError) as e:
+            log.warning("themes: could not make %s: %s", name, short(e))
+
+
+_user_theme_files()
+
+
 @app.get("/api/generate-password")
 def generate_password():
     """A fresh random password, for the forms that ask for one. It is made here so every place uses the
@@ -253,6 +355,7 @@ def add_user(body: NewUser):
         password = auth.add_user(body.name.strip(), body.role, body.password or None)
     except ValueError as e:
         raise _bad(e)
+    _user_theme_files()
     return {"name": body.name.strip(), "role": body.role, "password": None if body.password else password}
 
 
@@ -268,6 +371,7 @@ def change_user(name: str, body: UserChange):
                 out["password"] = password
     except ValueError as e:
         raise _bad(e)
+    _user_theme_files()
     return out
 
 
@@ -318,6 +422,10 @@ def _problem(name: str, text) -> str:
     """Load the whole configuration with this one file replaced; '' when it is valid."""
     folder, candidate = files.candidate(name, text)
     try:
+        if name.startswith(themes.FOLDER + "/") and text is not None:
+            wrong = themes.problem(text)
+            if wrong:
+                return wrong
         return engine.problem_with(candidate)
     finally:
         shutil.rmtree(folder, ignore_errors=True)

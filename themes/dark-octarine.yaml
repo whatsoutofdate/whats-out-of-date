@@ -1,0 +1,19 @@
+# Dark Octarine, a theme that comes with What's Out of Date.
+# Octarine is the eighth colour, the colour of magic, in Terry Pratchett's Discworld: a sort of greenish purple.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark Octarine"
+mode: dark
+colors:
+  bg:     "#180d1c"   # the page behind everything
+  panel:  "#26152b"   # cards, tables and the menu
+  line:   "#432b4b"   # borders and dividing lines
+  text:   "#ece0f0"   # ordinary text
+  muted:  "#b29bb9"   # less important text
+  chip:   "#264021"   # the background of a status pill, and of a row under the pointer
+  accent: "#b2f089"   # the main button and the selected menu entry
+  ok:     "#4cc38a"   # up to date, supported
+  info:   "#6ea8f7"   # an update is available
+  warn:   "#e5a04a"   # worth a look
+  bad:    "#f2857b"   # end of life, CVEs, errors
+  maint:  "#b794f6"   # maintenance mode

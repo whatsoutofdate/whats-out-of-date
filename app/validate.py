@@ -126,6 +126,8 @@ def check_settings(settings: dict) -> list:
         group_order(settings.get("groups"))
     except ValueError as e:
         out.append(str(e))
+    if settings.get("theme") is not None and not isinstance(settings.get("theme"), str):
+        out.append("settings.theme must be the name of a theme, such as Dark Red")
     notify = settings.get("notify") or {}
     if not isinstance(notify, dict):
         return out + ["settings.notify must be a mapping of channels"]

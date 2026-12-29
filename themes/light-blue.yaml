@@ -1,0 +1,18 @@
+# Light Blue, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light Blue"
+mode: light
+colors:
+  bg:     "#f0f3f7"   # the page behind everything
+  panel:  "#fbfcfe"   # cards, tables and the menu
+  line:   "#d0d7e2"   # borders and dividing lines
+  text:   "#131f2f"   # ordinary text
+  muted:  "#586474"   # less important text
+  chip:   "#e2e8f1"   # the background of a status pill, and of a row under the pointer
+  accent: "#184481"   # the main button and the selected menu entry
+  ok:     "#1b764e"   # up to date, supported
+  info:   "#2563b8"   # an update is available
+  warn:   "#99580d"   # worth a look
+  bad:    "#bf362c"   # end of life, CVEs, errors
+  maint:  "#7a3fc4"   # maintenance mode

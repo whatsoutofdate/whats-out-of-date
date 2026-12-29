@@ -1,0 +1,18 @@
+# Dark Amber, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark Amber"
+mode: dark
+colors:
+  bg:     "#1b160e"   # the page behind everything
+  panel:  "#282217"   # cards, tables and the menu
+  line:   "#483e2e"   # borders and dividing lines
+  text:   "#eeeae2"   # ordinary text
+  muted:  "#b0a796"   # less important text
+  chip:   "#3d3424"   # the background of a status pill, and of a row under the pointer
+  accent: "#f0ca89"   # the main button and the selected menu entry
+  ok:     "#4cc38a"   # up to date, supported
+  info:   "#6ea8f7"   # an update is available
+  warn:   "#e5a04a"   # worth a look
+  bad:    "#f07a70"   # end of life, CVEs, errors
+  maint:  "#b794f6"   # maintenance mode

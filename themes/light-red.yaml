@@ -1,0 +1,18 @@
+# Light Red, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light Red"
+mode: light
+colors:
+  bg:     "#f7f0f0"   # the page behind everything
+  panel:  "#fefbfb"   # cards, tables and the menu
+  line:   "#e2d0d1"   # borders and dividing lines
+  text:   "#2f1316"   # ordinary text
+  muted:  "#74585a"   # less important text
+  chip:   "#f1e2e3"   # the background of a status pill, and of a row under the pointer
+  accent: "#811821"   # the main button and the selected menu entry
+  ok:     "#1a744d"   # up to date, supported
+  info:   "#2563b8"   # an update is available
+  warn:   "#97570c"   # worth a look
+  bad:    "#bb352b"   # end of life, CVEs, errors
+  maint:  "#7a3fc4"   # maintenance mode

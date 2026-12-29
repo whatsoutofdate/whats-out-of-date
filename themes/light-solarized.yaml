@@ -1,0 +1,19 @@
+# Light Solarized, a theme that comes with What's Out of Date.
+# Based on Solarized by Ethan Schoonover. Its accent colours are made a little stronger here so they can be read as text.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light Solarized"
+mode: light
+colors:
+  bg:     "#eee8d5"   # the page behind everything
+  panel:  "#fdf6e3"   # cards, tables and the menu
+  line:   "#d6cfb9"   # borders and dividing lines
+  text:   "#073642"   # ordinary text
+  muted:  "#53676e"   # less important text
+  chip:   "#e9e2cd"   # the background of a status pill, and of a row under the pointer
+  accent: "#1e6da5"   # the main button and the selected menu entry
+  ok:     "#5c6a00"   # up to date, supported
+  info:   "#1d699e"   # an update is available
+  warn:   "#7e5f00"   # worth a look
+  bad:    "#c32421"   # end of life, CVEs, errors
+  maint:  "#555bbb"   # maintenance mode

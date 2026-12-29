@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import configfiles, notify, sources, sshkeys, transport, validate, vuln
+from . import configfiles, notify, sources, sshkeys, themes, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -48,6 +48,11 @@ class Engine:
         with open(config_path, encoding="utf-8") as f:
             raw = env_subst(yaml.safe_load(f) or {}, secrets)
         validate.report(validate.check_raw(raw))
+        wanted = (raw.get("settings") or {}).get("theme")
+        if wanted:
+            known, _ = themes.load(folder)
+            if not themes.find(wanted, known):
+                raise ValueError(f"settings.theme: there is no theme {wanted!r}{themes.suggest(wanted, known)}")
         # items/*.yaml holds more of the `items:` list, for splitting a long config. They come after
         # config.yaml's own items, in file name order.
         listed = (raw.get("items") or []) + env_subst(configfiles.load_item_files(os.path.join(folder, "items")), secrets)
@@ -220,6 +225,10 @@ class Engine:
         return [{"cve_id": k, "reason": v, "shipped": source.get(k) == "shipped"}
                 for k, v in self.ignored(row["id"]).items() if k and k not in present]
 
+    def themes(self) -> tuple:
+        """({id: theme}, what is wrong with any theme file that cannot be used)."""
+        return themes.load(os.path.dirname(os.path.abspath(self.config_path)))
+
     def config_hints(self) -> list:
         """Things in the configuration that still load but no longer do what they were written for."""
         out = []
@@ -237,6 +246,7 @@ class Engine:
                                f"been renamed or removed.")
         except ValueError:
             pass
+        out += self.themes()[1]
         try:
             names, per_group = validate.group_order(self.settings.get("groups"))
         except ValueError:

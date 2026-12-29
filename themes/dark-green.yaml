@@ -1,0 +1,18 @@
+# Dark Green, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark Green"
+mode: dark
+colors:
+  bg:     "#0e1b14"   # the page behind everything
+  panel:  "#172820"   # cards, tables and the menu
+  line:   "#2e483b"   # borders and dividing lines
+  text:   "#e2eee8"   # ordinary text
+  muted:  "#96b0a3"   # less important text
+  chip:   "#243d30"   # the background of a status pill, and of a row under the pointer
+  accent: "#89f0bd"   # the main button and the selected menu entry
+  ok:     "#4cc38a"   # up to date, supported
+  info:   "#6ea8f7"   # an update is available
+  warn:   "#e5a04a"   # worth a look
+  bad:    "#f18075"   # end of life, CVEs, errors
+  maint:  "#b794f6"   # maintenance mode

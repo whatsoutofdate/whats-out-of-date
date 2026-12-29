@@ -17,8 +17,8 @@ import yaml
 from .util import slug
 
 # The two folders next to config.yaml that hold more YAML: items/ (more of the `items:` list) and presets/.
-FOLDERS = ("items", "presets")
-EXTRA_FILE = re.compile(r"^(items|presets)/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
+FOLDERS = ("items", "presets", "themes")
+EXTRA_FILE = re.compile(r"^(items|presets|themes)/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
 SECRET_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 IGNORES_FILE = "ignores.yaml"      # CVE ignores made with the dashboard's Ignore button; WOOD writes this one
 ADVISORY_ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+){1,6}$")   # CVE-2024-1234, GHSA-xxxx-xxxx-xxxx, PYSEC-2024-1
@@ -313,7 +313,7 @@ class Files:
             return os.path.join(self.folder, *name.split("/"))
         if name == IGNORES_FILE:
             return os.path.join(self.folder, IGNORES_FILE)
-        raise ValueError(f"only {self.main}, items/<name>.yaml and presets/<name>.yaml can be edited here")
+        raise ValueError(f"only {self.main}, items/<name>.yaml, presets/<name>.yaml and themes/<name>.yaml can be edited here")
 
     def names(self) -> list:
         found = []

@@ -10,8 +10,9 @@ chosen. Nothing in this file is a promise or a date.
 
 Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not here.
 
-1. **Themes.** Each signed-in user picks a theme. It is kept with their other choices in
-   `data/users/<name>.yaml`, as `theme:`, beside `groups:` and `hidden:`.
+1. **Themes, part two: an editor in the page.** Themes themselves are done: files, the default for
+   everyone, a choice per user and a file per user. Still to do is changing a theme's colours in the page,
+   with a preview, so that a user can edit their own theme file without an admin.
 2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button were the first parts of this.
 3. **A rewrite of the documentation**, as the last step before 1.0.
@@ -48,6 +49,19 @@ What it asks of code written now:
 - **The personal filter is not a starting point for this.** It is lifted by the user with `?all=1`, and a
   hidden item can still be opened. A restriction would be a separate check, made before the filter, that
   the user cannot lift.
+
+### Styles: density, text size and font
+
+A theme is colours only, on purpose. Row height, text size and font would be a second kind of file, a
+style, chosen separately, so that any theme can be combined with any style.
+
+What it asks of code written now:
+
+- **A theme file holds colours and nothing else.** Anything else in one is refused, so a later style
+  setting cannot collide with what people have already written in their themes.
+- **The pages keep sizes and fonts apart from colours.** Colours come from the one shared sheet; a style
+  would be a second sheet beside it, with its own setting (`style:`) next to `theme:` in `config.yaml` and
+  in a user's file.
 
 ### Post-quantum SSH keys
 
@@ -98,5 +112,7 @@ Choices already made, with the reason, so they are not reopened by accident.
   which CVEs are matched or shown.
 - **Probe scripts keep a fixed command list.** Nothing a caller sends reaches a shell, and each new probe is
   added to the list by name.
+- **Only colours reach the page from a theme.** A value that is not a plain colour is refused, so a theme file
+  shared by someone else cannot carry anything but colours.
 - **What a host runs is decided on the host.** Software built from source is listed in a root-only file on
   the host itself. WOOD sends a name, never a path or a user, and WOOD cannot write that file.

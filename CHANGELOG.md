@@ -3,6 +3,17 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
+## Unreleased
+
+- **Themes**: the colours of the pages can be changed. Twenty-two themes come with What's Out of Date,
+  each as a light and a dark one: Default, Solarized, High Contrast, two colour-blind friendly sets, Blue,
+  Green, Red, Purple, Amber and Octarine. An admin sets the default for everyone with `settings.theme` in
+  `config.yaml`; a signed-in user picks their own under **Theme** in the menu, with a search box. A theme
+  is a YAML file, so your own go in `config/themes/` (Settings > Configuration has **New theme file**), and
+  every theme can be downloaded to share. Each user who is not an admin gets a theme file of their own,
+  `config/themes/<user name>.yaml`. With nothing set, the pages look exactly as before.
+- The solid red pill on the dashboard is now readable in dark mode: its text was white on light red.
+
 ## 0.4.0
 
 **When you update:** the host scripts on each probed host need updating for the new probes; run the two

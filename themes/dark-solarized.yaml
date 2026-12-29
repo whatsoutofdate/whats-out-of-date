@@ -1,0 +1,19 @@
+# Dark Solarized, a theme that comes with What's Out of Date.
+# Based on Solarized by Ethan Schoonover. Its accent colours are made a little stronger here so they can be read as text.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark Solarized"
+mode: dark
+colors:
+  bg:     "#002b36"   # the page behind everything
+  panel:  "#073642"   # cards, tables and the menu
+  line:   "#14505f"   # borders and dividing lines
+  text:   "#eee8d5"   # ordinary text
+  muted:  "#a1adad"   # less important text
+  chip:   "#0d4654"   # the background of a status pill, and of a row under the pointer
+  accent: "#47a0de"   # the main button and the selected menu entry
+  ok:     "#9eb600"   # up to date, supported
+  info:   "#6ab2e4"   # an update is available
+  warn:   "#d8a300"   # worth a look
+  bad:    "#ed9493"   # end of life, CVEs, errors
+  maint:  "#a5a8db"   # maintenance mode

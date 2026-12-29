@@ -1,0 +1,18 @@
+# Light Green, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light Green"
+mode: light
+colors:
+  bg:     "#f0f7f4"   # the page behind everything
+  panel:  "#fbfefc"   # cards, tables and the menu
+  line:   "#d0e2d9"   # borders and dividing lines
+  text:   "#132f21"   # ordinary text
+  muted:  "#567264"   # less important text
+  chip:   "#e2f1e9"   # the background of a status pill, and of a row under the pointer
+  accent: "#18814d"   # the main button and the selected menu entry
+  ok:     "#1b7950"   # up to date, supported
+  info:   "#2563b8"   # an update is available
+  warn:   "#9e5b0d"   # worth a look
+  bad:    "#c2372d"   # end of life, CVEs, errors
+  maint:  "#7a3fc4"   # maintenance mode

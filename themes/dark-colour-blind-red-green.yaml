@@ -1,0 +1,19 @@
+# Dark Colour-blind (red-green), a theme that comes with What's Out of Date.
+# The status colours are chosen to stay apart for red-green colour blindness (protanopia and deuteranopia): they differ in brightness as well as in hue.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Dark Colour-blind (red-green)"
+mode: dark
+colors:
+  bg:     "#12151b"   # the page behind everything
+  panel:  "#1a1f28"   # cards, tables and the menu
+  line:   "#2a313d"   # borders and dividing lines
+  text:   "#e6e9ef"   # ordinary text
+  muted:  "#8b95a7"   # less important text
+  chip:   "#242b36"   # the background of a status pill, and of a row under the pointer
+  accent: "#e6e9ef"   # the main button and the selected menu entry
+  ok:     "#67e9a8"   # up to date, supported
+  info:   "#7192f4"   # an update is available
+  warn:   "#faf32e"   # worth a look
+  bad:    "#ff773d"   # end of life, CVEs, errors
+  maint:  "#eab8e9"   # maintenance mode

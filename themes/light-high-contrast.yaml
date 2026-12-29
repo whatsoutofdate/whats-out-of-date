@@ -1,0 +1,19 @@
+# Light High Contrast, a theme that comes with What's Out of Date.
+# Black on white, with every colour at a contrast of at least 7 to 1.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light High Contrast"
+mode: light
+colors:
+  bg:     "#ffffff"   # the page behind everything
+  panel:  "#ffffff"   # cards, tables and the menu
+  line:   "#000000"   # borders and dividing lines
+  text:   "#000000"   # ordinary text
+  muted:  "#3a3a3a"   # less important text
+  chip:   "#ececec"   # the background of a status pill, and of a row under the pointer
+  accent: "#000000"   # the main button and the selected menu entry
+  ok:     "#005b27"   # up to date, supported
+  info:   "#003fb5"   # an update is available
+  warn:   "#7a3d00"   # worth a look
+  bad:    "#a00010"   # end of life, CVEs, errors
+  maint:  "#5b1fa8"   # maintenance mode

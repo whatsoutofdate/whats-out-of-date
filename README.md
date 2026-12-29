@@ -115,6 +115,7 @@ message in the log shows which address was counted.
 - **SSH keys** - the public key to put on each host, a button to create or replace the key, the two lines
   that set a host up from this server, and a list of the hosts read over SSH with the key each accepts.
   See [The SSH key](#the-ssh-key).
+- **Theme**, under your name in the menu - the colours of the pages. See [Themes](#themes).
 - **API keys**, **Users** and **Change password** - see Login. A new user's password is generated when you
   leave the field empty, and Change password has a Generate button too.
 
@@ -701,6 +702,65 @@ The card also shows each host's SSH server version and the key exchange the last
 `mlkem768x25519-sha256` is the post-quantum hybrid, used with OpenSSH 10.0 or later.
 
 A host with its own `key_file` under `ssh.hosts` is left out of a replacement.
+
+## Themes
+
+A theme sets the colours of the pages and nothing else. Twenty-two come with What's Out of Date, each as a
+light and a dark one: Default, Solarized, High Contrast, two colour-blind friendly sets (red-green and
+blue-yellow), Blue, Green, Red, Purple, Amber and Octarine. **Theme**, under your name in the menu, shows
+them with a search box: typing `red` finds Light Red and Dark Red.
+
+- **The default for everyone** is set by an admin in `config.yaml`, by name or by file name:
+
+  ```yaml
+  settings:
+    theme: Dark Red
+  ```
+
+  It is what the login page shows, and what anyone who has not chosen gets. Without it, the pages are
+  light or dark to match the device, as they always were.
+- **Your own choice** is made on the Theme page and applies while you are signed in. It is kept in
+  `data/users/<name>.yaml`. With the login switched off there are no personal themes, only the default.
+
+**A theme of your own** is a file in `config/themes/`. Under **Settings > Configuration**, **New theme
+file** makes one as a copy of the default light theme; it is checked when you save it.
+
+```yaml
+# config/themes/my-theme.yaml
+name: "My theme"
+mode: dark            # light or dark: tells the browser how to draw scroll bars and form fields
+colors:
+  bg:     "#12151b"   # the page behind everything
+  panel:  "#1a1f28"   # cards, tables and the menu
+  line:   "#2a313d"   # borders and dividing lines
+  text:   "#e6e9ef"   # ordinary text
+  muted:  "#8b95a7"   # less important text
+  chip:   "#242b36"   # the background of a status pill
+  accent: "#e6e9ef"   # the main button and the selected menu entry
+  ok:     "#4cc38a"   # up to date, supported
+  info:   "#6ea8f7"   # an update is available
+  warn:   "#e5a04a"   # worth a look
+  bad:    "#f0776c"   # end of life, CVEs, errors
+  maint:  "#b794f6"   # maintenance mode
+```
+
+- **Put each colour in quotes.** Without them, YAML reads everything after the `#` as a comment.
+- **A colour you leave out** comes from the default theme of the same mode.
+- **Nothing says two colours must differ.** If maintenance mode is as good as fine to you, give them the
+  same colour. Only the themes that come with What's Out of Date are held to colours that can be told
+  apart and read.
+- **A file with the name of one that came with What's Out of Date** replaces it.
+- **A file that cannot be used** is left out and named under "Worth tidying up"; the pages keep working.
+
+**Each user who is not an admin gets a theme file of their own**, `config/themes/<user name>.yaml`, made
+when the user is added (and at start-up for users who were there before). It starts as a copy of the
+default light theme and is never overwritten. Once it has been changed, everyone can pick it. An admin
+needs no such file, because an admin can add a theme under any name. In this release the file is edited
+by an admin, or on disk; an editor for it in the page is planned next.
+
+**Sharing a theme.** Every theme on the Theme page has a **Download** link that gives you its YAML file.
+To keep a user's theme under a name of its own, download it, change `name:`, and add it with **New theme
+file**. To offer a theme for inclusion, send that file.
 
 ## Roadmap
 

@@ -1,0 +1,18 @@
+# Light Purple, a theme that comes with What's Out of Date.
+# To make your own from it, download it under Theme in the menu, rename it and add it under
+# Settings > Configuration as a theme file. A colour is in quotes because # starts a comment.
+name: "Light Purple"
+mode: light
+colors:
+  bg:     "#f4f0f7"   # the page behind everything
+  panel:  "#fcfbfe"   # cards, tables and the menu
+  line:   "#d9d0e2"   # borders and dividing lines
+  text:   "#21132f"   # ordinary text
+  muted:  "#665874"   # less important text
+  chip:   "#e9e2f1"   # the background of a status pill, and of a row under the pointer
+  accent: "#4c1881"   # the main button and the selected menu entry
+  ok:     "#1a744d"   # up to date, supported
+  info:   "#2563b8"   # an update is available
+  warn:   "#97570c"   # worth a look
+  bad:    "#bb352b"   # end of life, CVEs, errors
+  maint:  "#7a3fc4"   # maintenance mode
