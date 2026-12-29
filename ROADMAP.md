@@ -8,21 +8,18 @@ chosen. Nothing in this file is a promise or a date.
 
 ## Planned
 
-Roughly in this order.
+Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not here.
 
-1. **A view per user.** Each signed-in user can order the dashboard for themselves and hide groups they do
-   not look after (both done), and later pick a theme. The default order stays in `config.yaml`. The user's
-   choices are in `data/users/<name>.yaml`, as `groups:` and `hidden:`, with room for `theme:`.
-2. **Generated passwords** (done). Wherever a password is typed in, WOOD offers a generated one, which you
-   can replace with your own.
-3. **SSH key made and replaced by WOOD.** Done: the key is created on the settings page, and replacing it
-   keeps the old key working until every host accepts the new one. WOOD does not push keys to hosts
-   itself. Still to do: the install scripts expect the public key in a file named `id_ed25519.pub`, a
-   name that assumes a kind of key.
-4. **Themes.**
-5. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
-   Ignore button are the first parts of this.
-6. **A rewrite of the documentation**, as the last step before 1.0.
+1. **Themes.** Each signed-in user picks a theme. It is kept with their other choices in
+   `data/users/<name>.yaml`, as `theme:`, beside `groups:` and `hidden:`.
+2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
+   Ignore button were the first parts of this.
+3. **A rewrite of the documentation**, as the last step before 1.0.
+
+Smaller things:
+
+- The install scripts expect the public key in a file named `id_ed25519.pub`, a name that assumes a kind
+  of key.
 
 ## Possible later
 
@@ -101,3 +98,5 @@ Choices already made, with the reason, so they are not reopened by accident.
   which CVEs are matched or shown.
 - **Probe scripts keep a fixed command list.** Nothing a caller sends reaches a shell, and each new probe is
   added to the list by name.
+- **What a host runs is decided on the host.** Software built from source is listed in a root-only file on
+  the host itself. WOOD sends a name, never a path or a user, and WOOD cannot write that file.

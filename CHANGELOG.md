@@ -3,7 +3,10 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.4.0
+
+**When you update:** the host scripts on each probed host need updating for the new probes; run the two
+lines under Settings > SSH keys on the host. Until then a host keeps working as before.
 
 - **Software built from source, without editing a script**: a host now says where such software is in a
   settings file of its own, `/etc/wood-probe.conf`, one line each: a name, the user to run it as and the
@@ -24,7 +27,7 @@ this file says so when they do.
   separate user with its own key, for a second copy of What's Out of Date on the same hosts. Without a name
   they behave as before. `uninstall.sh` takes the same name and keeps the shared scripts while another user
   needs them.
-- **The SSH key is made and replaced in WOOD**: Settings > Configuration creates the key, so `ssh-keygen`
+- **The SSH key is made and replaced in WOOD**: Settings > SSH keys creates the key, so `ssh-keygen`
   is no longer part of the install. "Replace this key" makes a new key and keeps the old one working. The
   card lists each host and the key it accepts, the dashboard marks items on a host that still needs the old
   key with "Old SSH key", and the old key is deleted when no host needs it. A key made by hand keeps
