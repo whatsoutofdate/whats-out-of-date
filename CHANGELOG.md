@@ -5,6 +5,16 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Software built from source, without editing a script**: a host now says where such software is in a
+  settings file of its own, `/etc/wood-probe.conf`, one line each: a name, the user to run it as and the
+  full path. The new probe `build-version <name>` runs that program with `--version`, never as root, and
+  `sudo wood-probe check-settings` on the host checks the file. The install scripts put the file in place
+  with everything switched off and never replace it. **If you track ik_llama.cpp:** its two settings used
+  to be at the top of the probe script and are lost when the host scripts are updated. Add a line named
+  `ik-llama` to the file; the old `ik-llama-build` question still works and reads that line. Host scripts
+  must be updated on a host for this to work there.
+- **SSH keys has its own page under Settings**, split into the key, setting up a host, and the hosts read
+  over SSH. The Settings menu is now Configuration, Secrets, SSH keys, API keys, Users.
 - **Set up a host from the server**: the SSH card shows two lines to run on a host. They fetch a small
   script, `wood-setup.sh`, from your own server; it downloads the public key and install files from there,
   picks the Proxmox or the Linux install script, asks for the user name, and runs it. The host needs to

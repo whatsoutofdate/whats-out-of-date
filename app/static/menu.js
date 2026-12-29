@@ -8,7 +8,7 @@
   const here = location.pathname.replace(/\/+$/, "").endsWith("/settings") ? "settings" : "dashboard";
   const FILTERS = [["all", "All"], ["attention", "Needs attention"], ["outdated", "Updates"], ["cve", "CVEs"],
                    ["maintenance", "Maintenance mode"], ["error", "Unreachable"], ["components", "Components"]];
-  const SETTINGS = [["config", "Configuration"], ["secrets", "Secrets"], ["users", "Users"], ["keys", "API keys"]];
+  const SETTINGS = [["config", "Configuration"], ["secrets", "Secrets"], ["ssh", "SSH keys"], ["keys", "API keys"], ["users", "Users"]];
   const href = (kind, key) => kind === "filter" ? "./?f=" + key : kind === "order" ? "./?order=1" : "settings#" + key;
   const entry = (kind, key, label) => `<a href="${href(kind, key)}" data-kind="${kind}" data-key="${key}">${label}</a>`;
 

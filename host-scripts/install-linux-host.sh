@@ -4,10 +4,11 @@
 #
 # Written for Debian and Ubuntu, and also works on Fedora. Run it as root, on the host you want checked.
 #
-# Before you run it, put these four files together in one folder on that host:
+# Before you run it, put these five files together in one folder on that host:
 #   install-linux-host.sh   this script
 #   wood-host-probe         the list of read-only checks What's Out of Date may ask for
 #   wood-gate               refuses everything except a request for one of those checks
+#   wood-probe.conf         where software built from source is; nothing in it is switched on
 #   id_ed25519.pub          the PUBLIC key from What's Out of Date's config/ssh/ folder
 #                           (never copy id_ed25519, the file without .pub: that is the private key)
 #
@@ -16,6 +17,7 @@
 # What it changes on this host:
 #   - creates a user called "wood" that has no password
 #   - copies the two scripts to /usr/local/sbin/wood-probe and /usr/local/bin/wood-gate
+#   - puts the settings file /etc/wood-probe.conf in place, unless this host already has one
 #   - adds one sudo rule: the wood user may run wood-probe as root, and nothing else
 #   - lets the key log in as wood, where it can only reach wood-gate (no shell, no file copy)
 #
@@ -81,6 +83,12 @@ if [ ! -f wood-gate ]; then
     exit 1
 fi
 
+# Stop if the settings file is not next to this script.
+if [ ! -f wood-probe.conf ]; then
+    echo "wood-probe.conf is missing. Put it in the same folder as this script."
+    exit 1
+fi
+
 # Stop if the public key is not next to this script.
 if [ ! -f id_ed25519.pub ]; then
     echo "id_ed25519.pub is missing. Copy it from What's Out of Date's config/ssh/ folder."
@@ -132,6 +140,13 @@ install -o root -g root -m 755 wood-host-probe /usr/local/sbin/wood-probe
 
 # Copy the gate script into place, with the same ownership.
 install -o root -g root -m 755 wood-gate /usr/local/bin/wood-gate
+
+# Put the settings file in place, unless this host already has one. It says where software
+# built from source is, and every line in it starts switched off. One that is already here
+# is left exactly as it is, so what you wrote in it survives an update.
+if [ ! -e /etc/wood-probe.conf ]; then
+    install -o root -g root -m 644 wood-probe.conf /etc/wood-probe.conf
+fi
 
 # Write the sudo rule to a file with a dot in its name. sudo ignores such files, so a
 # mistake in it cannot lock anyone out of sudo.

@@ -2,7 +2,8 @@
 # What's Out of Date read-only probes for a Proxmox node.
 # Runs as root through sudo for the wood user. It takes a probe name from the
 # fixed list below, optionally a numeric container ID and a plain container name,
-# and never passes anything to a shell.
+# and never passes anything to a shell. Software built from source on the node
+# itself is listed in /etc/wood-probe.conf, which the install script never replaces.
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -30,6 +31,58 @@ if [ -n "$info" ]; then echo PACKAGED=yes; echo "$info"; else echo PACKAGED=no; 
 echo "BINARY=$p"
 sed -n -e "s/^ID=/OS_ID=/p" -e "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
 exit 0'
+
+# Software built from source is not in a standard place, so this host says where it is in a
+# settings file: one line each, with a name, the user to run it as and the full path to the
+# program. The caller sends only the name. What runs, and as whom, comes from the file.
+SETTINGS=/etc/wood-probe.conf
+
+need_app() {
+    case "$app" in ''|-*|*[!A-Za-z0-9_.-]*) die "bad name" ;; esac
+    [ "${#app}" -le 64 ] || die "name too long"
+}
+
+# The settings file decides what this script runs, so nobody but root may be able to change it.
+need_settings() {
+    [ -f "$SETTINGS" ] || die "there is no settings file, $SETTINGS"
+    [ ! -L "$SETTINGS" ] || die "the settings file must not be a link"
+    [ "$(stat -c %u "$SETTINGS")" = "0" ] || die "the settings file must belong to root"
+    case "$(stat -c %a "$SETTINGS")" in
+        *[2367]?|*[2367]) die "only root may be able to change the settings file" ;;
+    esac
+}
+
+# Prints why one line of the settings file cannot be used, and nothing when it can.
+# $1 name, $2 user, $3 path, $4 whatever followed them.
+problem() {
+    case "$1" in -*|*[!A-Za-z0-9_.-]*) echo "the name may hold only letters, digits, dots, dashes and underscores"; return 0 ;; esac
+    [ "${#1}" -le 64 ] || { echo "the name is longer than 64 characters"; return 0; }
+    [ -n "$2" ] && [ -n "$3" ] || { echo "a line needs a name, a user and a path"; return 0; }
+    [ -z "$4" ] || { echo "a line holds three words, so a path with a space in it cannot be used"; return 0; }
+    case "$2" in -*|*[!A-Za-z0-9_.-]*) echo "the user name has a character that is not allowed"; return 0 ;; esac
+    number=$(id -u "$2" 2>/dev/null) || { echo "there is no user $2 on this host"; return 0; }
+    [ "$number" != "0" ] || { echo "the user must not be root"; return 0; }
+    case "$3" in /*) ;; *) echo "the path must be a full one, starting with /"; return 0 ;; esac
+    runuser -u "$2" -- test -f "$3" || { echo "$2 cannot see a program at $3"; return 0; }
+    runuser -u "$2" -- test -x "$3" || { echo "$2 is not allowed to run $3"; return 0; }
+    return 0
+}
+
+# Finds $app in the settings file and sets run_user and run_path. The first line with that name counts.
+lookup() {
+    run_user=; run_path=
+    while read -r n u p rest; do
+        case "$n" in ''|'#'*) continue ;; esac
+        [ "$n" = "$app" ] || continue
+        why=$(problem "$n" "$u" "$p" "$rest")
+        [ -z "$why" ] || die "$app in the settings file: $why"
+        run_user=$u; run_path=$p
+        break
+    done <<EOF
+$(tr -d '\r' < "$SETTINGS")
+EOF
+    [ -n "$run_user" ] || die "$app is not in the settings file"
+}
 
 probe=${1:-}; ctid=${2:-}; name=${3:-}; comp=${4:-}
 
@@ -95,6 +148,36 @@ case "$probe" in
             *)       die "unknown component" ;;
         esac
         inside sh -c "$ORIGIN" sh "$bin" ;;
+    build-version)
+        # build-version <name>: the version of software built from source on this host, asked of
+        # the program itself, as the user the settings file names and never as root
+        args $# 2; app=$2; need_app; need_settings; lookup
+        cd /
+        exec runuser -u "$run_user" -- "$run_path" --version 2>&1 ;;
+    check-settings)
+        # check-settings: goes through the settings file and says, line by line, whether it can be
+        # used. Run it yourself after editing the file:  sudo wood-probe check-settings
+        args $# 1; need_settings
+        line=0; listed=0; wrong=0; seen=" "
+        while read -r n u p rest; do
+            line=$((line + 1))
+            case "$n" in ''|'#'*) continue ;; esac
+            listed=$((listed + 1))
+            why=$(problem "$n" "$u" "$p" "$rest")
+            case "$seen" in *" $n "*) [ -n "$why" ] || why="this name is already listed above, and the first line is the one used" ;; esac
+            seen="$seen$n "
+            if [ -n "$why" ]; then
+                wrong=$((wrong + 1))
+                echo "line $line, $n: PROBLEM: $why"
+            else
+                echo "line $line, $n: ok, runs $p as $u"
+            fi
+        done <<EOF
+$(tr -d '\r' < "$SETTINGS")
+EOF
+        [ "$listed" -gt 0 ] || echo "$SETTINGS is in order and lists nothing yet."
+        [ "$wrong" -eq 0 ] || exit 1
+        exit 0 ;;
     *)
         die "unknown probe" ;;
 esac

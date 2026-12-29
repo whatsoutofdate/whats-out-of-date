@@ -112,7 +112,10 @@ message in the log shows which address was counted.
   only by the container, and is never shown again. A value set in the environment takes priority.
   **Generate** makes a random password for an account you are creating for WOOD on another system, and shows
   it until you leave the page so you can copy it there.
-- **Users**, **API keys** and **Change password** - see Login. A new user's password is generated when you
+- **SSH keys** - the public key to put on each host, a button to create or replace the key, the two lines
+  that set a host up from this server, and a list of the hosts read over SSH with the key each accepts.
+  See [The SSH key](#the-ssh-key).
+- **API keys**, **Users** and **Change password** - see Login. A new user's password is generated when you
   leave the field empty, and Change password has a Generate button too.
 
 The settings page writes to the `config` folder. To make that impossible, mount it read-only
@@ -124,7 +127,7 @@ tokens, so give the admin role, and admin API keys, only to people and tools you
 ## Read-only SSH user
 
 Items detected over SSH log in as `wood` with the key in `config/ssh/`. Its public half, the line to put
-on each host, is shown with a Copy button under **Settings > Configuration**, where the key is also
+on each host, is shown with a Copy button under **Settings > SSH keys**, where the key is also
 created and replaced (see [The SSH key](#the-ssh-key)). Host keys are pinned on first
 contact in `data/known_hosts`; a changed key is refused until you delete that host's line.
 
@@ -141,7 +144,8 @@ On Proxmox nodes What's Out of Date does not get a shell. `host-scripts/` holds 
 
 - `/usr/local/sbin/wood-probe` (root-owned): a fixed list of read-only probes (`pve-version`,
   `pve-candidate`, `pihole-version <ctid>`, `pihole-docker-version <ctid> <container>`, `frigate-version <ctid>`,
-  `docker-image <ctid> <container>`, `component <ctid> <container|-> <name>`, `origin <ctid> <container|-> <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
+  `docker-image <ctid> <container>`, `component <ctid> <container|-> <name>`, `origin <ctid> <container|-> <name>`,
+  `build-version <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
 - `/usr/local/bin/wood-gate`: the forced command on the SSH key. It accepts only
   `wood-probe` plus up to four plain words and refuses everything else.
 
@@ -151,7 +155,7 @@ only sudo rule is the probe script. Items use `host:` = the node and `ctid:` = t
 moves to another node, change its `host:`. To add a probe, add a `case` branch to the script on each node.
 
 **Install script.** `host-scripts/install-proxmox-node.sh` does the steps above. Copy it to the node together
-with `wood-probe`, `wood-gate` and your `config/ssh/id_ed25519.pub`, all in one folder, and run it as root:
+with `wood-probe`, `wood-gate`, `wood-probe.conf` and your `config/ssh/id_ed25519.pub`, all in one folder, and run it as root:
 
 ```sh
 sh install-proxmox-node.sh
@@ -171,7 +175,8 @@ sh install-proxmox-node.sh wood-dev
 
 That creates `wood-dev` with its own login file and sudo rule and leaves the `wood` user as it is. Then tell
 that copy which user to log in as: `user: wood-dev` under `ssh:`, or on one host's line under `ssh.hosts`.
-`sh uninstall.sh wood-dev` removes that user only; the two scripts stay while another user needs them.
+`sh uninstall.sh wood-dev` removes that user only; the two scripts and the settings file stay while another
+user needs them.
 
 ## Linux and Docker hosts: the same locked-down command
 
@@ -179,7 +184,7 @@ A plain Linux or Docker host can be locked down the same way, which is the safer
 reading versions inside containers needs `docker exec`, and a shell account allowed to run that is as good as root.
 
 **Install script.** `host-scripts/install-linux-host.sh` does steps 1 to 3 on Debian and Ubuntu. Copy it to
-the host together with `wood-host-probe`, `wood-gate` and your `config/ssh/id_ed25519.pub`, all in one folder,
+the host together with `wood-host-probe`, `wood-gate`, `wood-probe.conf` and your `config/ssh/id_ed25519.pub`, all in one folder,
 run `sh install-linux-host.sh` as root, then do step 4. Like the Proxmox one it is commented line by line,
 needs `sudo` to be installed already, and is undone by `host-scripts/uninstall.sh`. By hand, the steps are:
 
@@ -195,21 +200,69 @@ ssh:
     192.168.0.20: {probe: true}
 ```
 
-The probes are `os`, `docker-image <container>`, `component <container|-> <name>` and `origin <container|-> <name>`, with the same fixed list
+The probes are `os`, `docker-image <container>`, `component <container|-> <name>`, `origin <container|-> <name>` and
+`build-version <name>` (see [Software built from source](#software-built-from-source)), with the same fixed list
 of components as on a Proxmox node. Items on that host need no other change: `preset: docker` and `components:`
 pick the probe automatically.
 
-The script also has one optional probe for software built from source, which has no version number:
-`ik-llama-build` reads the commit a local [ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) build was
-made from (set the build's user and binary at the top of the script). Pair it with a preset of your own that
-compares that commit with the newest one upstream and reports how many commits behind it is:
+### Software built from source
+
+Software you compiled yourself can be in any folder, so the host has to say where it is. That goes in a
+small settings file **on the host being checked**, `/etc/wood-probe.conf`, with one line for each program:
+a name, the user to run it as, and the full path.
+
+```
+MyApp   User1   /home/User1/myapp/myapp
+```
+
+What's Out of Date then asks the host for `wood-probe build-version MyApp`. The host looks the name up in
+its own file, runs that program with `--version` as that user, and sends back what it prints. Only the
+name travels over SSH: the path and the user never do, so the SSH key cannot be used to run anything
+that is not in the file.
+
+1. **Edit the file on the host**, as root: `sudo nano /etc/wood-probe.conf`. The install script puts it
+   there with an explanation and an example, all switched off. Add your line without a `#` in front.
+2. **Check it**, still on the host: `sudo wood-probe check-settings`. It goes through the file and says for
+   each line whether it can be used, and why not.
+3. **Add a preset and an item** in What's Out of Date. The preset says what to ask and how to pick the
+   version out of the answer:
+
+```yaml
+# config/presets/myapp.yaml
+myapp:
+  detect: {type: ssh, host: '{host}', command: wood-probe build-version MyApp, regex: '(\d+\.\d+(\.\d+)?)'}
+  latest: {type: github_release, repo: owner/myapp}
+```
+
+The rules for a line:
+
+- **The user is never root.** A program built by hand is not run as root to read a version number. Use the
+  user who owns the build when it is in a home folder; anywhere else, such as `/opt` or `/usr/local`, use a
+  user with no rights of its own, such as `nobody`.
+- **The path starts with `/`** and has no spaces in it.
+- **The program is run with `--version`** and nothing else.
+- **Only root may be able to change the file**, or the checks refuse to use it.
+- **The install script never replaces the file**, so your lines survive an update of the host scripts.
+  `uninstall.sh` removes it together with the scripts.
+
+Both the Linux and the Proxmox script have this probe. On a Proxmox node it is for software built on the
+node itself.
+
+Some software has no version number, only the commit it was built from.
+[ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp) is one. List it on the host under the name
+`ik-llama`, and use a preset that compares that commit with the newest one upstream and reports how many
+commits behind it is:
 
 ```yaml
 # config/presets/ik-llama.yaml
 ik-llama:
-  detect: {type: ssh, host: '{host}', command: wood-probe ik-llama-build, regex: 'version: \d+ \(([0-9a-f]{7,40})\)', commit: true}
+  detect: {type: ssh, host: '{host}', command: wood-probe build-version ik-llama, regex: 'version: \d+ \(([0-9a-f]{7,40})\)', commit: true}
   latest: {type: github_commits, repo: ikawrakow/ik_llama.cpp, branch: main}
 ```
+
+The earlier name of this question, `wood-probe ik-llama-build`, still works and reads the same `ik-llama`
+line. **If you used it before this release**, its two settings were at the top of the probe script and are
+lost when the script is updated: put them in `/etc/wood-probe.conf` as a line named `ik-llama`.
 
 ## pfSense, step by step
 
@@ -217,7 +270,7 @@ What's Out of Date reads one file on the firewall, `/etc/version`, over SSH. The
 locked to that one command, so it cannot open a shell or change anything. The latest version comes from
 Netgate's public list of releases, so nothing on the firewall needs admin rights.
 
-1. **Get the public key.** In What's Out of Date, open **Settings > Configuration**. Under **SSH public
+1. **Get the public key.** In What's Out of Date, open **Settings > SSH keys**. Under **SSH public
    key** there is one long line starting with `ssh-ed25519`. Press **Copy**. This is the public half of
    the key: it is safe to paste into other systems.
 
@@ -596,7 +649,7 @@ the notification channels, the login, roles, API keys and the settings page. Non
 ## Setting up a host from the server
 
 A host can fetch everything it needs from your own What's Out of Date server, so it does not need the
-internet or a copy of this repository. **Settings > Configuration > SSH public key** shows the two lines to
+internet or a copy of this repository. **Settings > SSH keys** shows the two lines to
 run as root on the host, already filled in with your server's address:
 
 ```sh
@@ -623,7 +676,7 @@ Good to know:
 
 ## The SSH key
 
-Items read over SSH log in with one key. Create it under **Settings > Configuration > SSH public key**; the
+Items read over SSH log in with one key. Create it under **Settings > SSH keys**; the
 card shows the public line to put on each host. The private half is saved in `config/ssh/` and is never
 shown. The install scripts in `host-scripts/` expect that public line in a file named `id_ed25519.pub`:
 paste the line from the card into a file of that name. A key made earlier with `ssh-keygen` as

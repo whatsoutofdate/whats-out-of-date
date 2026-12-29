@@ -117,29 +117,6 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     <div class="msg" id="cfgMsg" role="status"></div>
     <div id="hints" style="display:none;margin-top:12px"><label>Worth tidying up</label><ul id="hintList" style="margin:4px 0 0;padding-left:20px;color:var(--muted)"></ul></div>
   </div>
-  <div class="card">
-    <h2>SSH public key</h2>
-    <p>Hosts that are read over SSH need this line in their list of allowed keys. It is the public half of the key, so it is safe to copy and paste; the private half never leaves this server. The setup steps in the README say where it goes on each kind of host.</p>
-    <textarea id="sshKey" class="mono" readonly rows="3" spellcheck="false" style="width:100%;resize:vertical" aria-label="SSH public key"></textarea>
-    <div class="sub" id="sshPrint" style="margin-top:4px"></div>
-    <div class="row mid" style="margin-top:10px">
-      <button id="sshCopy">Copy</button>
-      <select id="sshKind" aria-label="Kind of key" style="width:auto"></select>
-      <button id="sshNew"></button>
-      <div class="msg" id="sshMsg" role="status" style="margin:0"></div>
-    </div>
-    <div id="sshOld" class="banner" style="display:none;border-color:var(--warn);color:var(--text)"></div>
-    <div id="sshSetup" style="display:none;margin-top:14px">
-      <label>Set up a host</label>
-      <p class="sub" style="margin:2px 0 6px">Run these two lines as root on the host you want checked. The first downloads a small script from this server; the second runs it. It fetches this key and the install files from here, picks the right install script for a Proxmox node or a Linux host, and runs it. The host only needs to reach this server. If you are not logged in as root there, put <code>sudo</code> in front of the second line.</p>
-      <textarea id="sshSetupCmd" class="mono" readonly rows="2" spellcheck="false" style="width:100%;resize:vertical" aria-label="Commands to set up a host"></textarea>
-      <div class="row mid" style="margin-top:8px"><button id="sshSetupCopy">Copy</button><a id="sshSetupRead" target="_blank" rel="noopener">Read the script first</a></div>
-    </div>
-    <div id="sshHostsBox" style="display:none;margin-top:14px">
-      <label>Hosts read over SSH</label>
-      <table><thead><tr><th>Host</th><th>Key it accepts</th><th>SSH server</th><th>Key exchange</th><th>Items</th></tr></thead><tbody id="sshHosts"></tbody></table>
-    </div>
-  </div>
 </section>
 
 <section id="s-secrets">
@@ -158,19 +135,30 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
   </div>
 </section>
 
-<section id="s-users">
+<section id="s-ssh">
   <div class="card">
-    <h2>Users</h2>
-    <p>An admin can change everything here. A viewer can see the dashboard and start checks, nothing else. User names are not case sensitive; passwords are.</p>
-    <table><thead><tr><th>User</th><th>Role</th><th></th></tr></thead><tbody id="userRows"></tbody></table>
-    <div class="row" style="margin-top:14px">
-      <div><label for="uName">User name</label><input type="text" id="uName" spellcheck="false" autocapitalize="none" autocomplete="off" size="18"></div>
-      <div><label for="uRole">Role</label><select id="uRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
-      <div><label for="uPass">Password (leave empty to generate one)</label><input type="password" id="uPass" autocomplete="new-password" size="22"></div>
-      <button id="uAdd" class="primary">Add user</button>
+    <h2>SSH public key</h2>
+    <p>Hosts that are read over SSH need this line in their list of allowed keys. It is the public half of the key, so it is safe to copy and paste; the private half never leaves this server. The setup steps in the README say where it goes on each kind of host.</p>
+    <textarea id="sshKey" class="mono" readonly rows="3" spellcheck="false" style="width:100%;resize:vertical" aria-label="SSH public key"></textarea>
+    <div class="sub" id="sshPrint" style="margin-top:4px;overflow-wrap:anywhere"></div>
+    <div class="row mid" style="margin-top:10px">
+      <button id="sshCopy">Copy</button>
+      <select id="sshKind" aria-label="Kind of key" style="width:auto"></select>
+      <button id="sshNew"></button>
+      <div class="msg" id="sshMsg" role="status" style="margin:0"></div>
     </div>
-    <div class="msg" id="userMsg" role="status"></div>
-    <div class="once" id="userOnce"></div>
+    <div id="sshOld" class="banner" style="display:none;border-color:var(--warn);color:var(--text);overflow-wrap:anywhere"></div>
+  </div>
+  <div class="card" id="sshSetup" style="display:none">
+    <h2>Set up a host</h2>
+    <p>Run these two lines as root on the host you want checked. The first downloads a small script from this server; the second runs it. It fetches this key and the install files from here, picks the right install script for a Proxmox node or a Linux host, and runs it. The host only needs to reach this server. If you are not logged in as root there, put <code>sudo</code> in front of the second line.</p>
+    <textarea id="sshSetupCmd" class="mono" readonly rows="2" spellcheck="false" style="width:100%;resize:vertical" aria-label="Commands to set up a host"></textarea>
+    <div class="row mid" style="margin-top:8px"><button id="sshSetupCopy">Copy</button><a id="sshSetupRead" target="_blank" rel="noopener">Read the script first</a><div class="msg" id="sshSetupMsg" role="status" style="margin:0"></div></div>
+  </div>
+  <div class="card" id="sshHostsBox" style="display:none">
+    <h2>Hosts read over SSH</h2>
+    <p>Every host that is read over SSH, and the key it accepted at the last check.</p>
+    <table><thead><tr><th>Host</th><th>Key it accepts</th><th>SSH server</th><th>Key exchange</th><th>Items</th></tr></thead><tbody id="sshHosts"></tbody></table>
   </div>
 </section>
 
@@ -186,6 +174,22 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
     </div>
     <div class="msg" id="keyMsg" role="status"></div>
     <div class="once" id="keyOnce"></div>
+  </div>
+</section>
+
+<section id="s-users">
+  <div class="card">
+    <h2>Users</h2>
+    <p>An admin can change everything here. A viewer can see the dashboard and start checks, nothing else. User names are not case sensitive; passwords are.</p>
+    <table><thead><tr><th>User</th><th>Role</th><th></th></tr></thead><tbody id="userRows"></tbody></table>
+    <div class="row" style="margin-top:14px">
+      <div><label for="uName">User name</label><input type="text" id="uName" spellcheck="false" autocapitalize="none" autocomplete="off" size="18"></div>
+      <div><label for="uRole">Role</label><select id="uRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+      <div><label for="uPass">Password (leave empty to generate one)</label><input type="password" id="uPass" autocomplete="new-password" size="22"></div>
+      <button id="uAdd" class="primary">Add user</button>
+    </div>
+    <div class="msg" id="userMsg" role="status"></div>
+    <div class="once" id="userOnce"></div>
   </div>
 </section>
 
@@ -236,7 +240,7 @@ async function generated(id, title, advice) {
 const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
 
 // ---- tabs
-const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["users", "Users", true], ["keys", "API keys", true], ["account", "Change password", false]];
+const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["ssh", "SSH keys", true], ["keys", "API keys", true], ["users", "Users", true], ["account", "Change password", false]];
 function show(name) {
   if (name !== "config" && !leaveEditor()) return;
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
@@ -244,7 +248,7 @@ function show(name) {
   $("#pageTitle").textContent = TABS.find(t => t[0] === name)[1];
   woodMenu.active("settings", name);
   history.replaceState(null, "", "#" + name);
-  ({config: loadFiles, secrets: loadSecrets, users: loadUsers, keys: loadKeys, account: () => {}})[name]();
+  ({config: loadFiles, secrets: loadSecrets, ssh: loadSshKey, users: loadUsers, keys: loadKeys, account: () => {}})[name]();
 }
 
 // ---- configuration files
@@ -351,8 +355,8 @@ async function loadSshKey() {
 $("#sshSetupCopy").onclick = async () => {
   const box = $("#sshSetupCmd");
   box.select();
-  try { await navigator.clipboard.writeText(box.value); say("#sshMsg", "Copied.", "ok"); }
-  catch (e) { say("#sshMsg", "Select the lines and copy them by hand: this browser blocked the Copy button.", "bad"); }
+  try { await navigator.clipboard.writeText(box.value); say("#sshSetupMsg", "Copied.", "ok"); }
+  catch (e) { say("#sshSetupMsg", "Select the lines and copy them by hand: this browser blocked the Copy button.", "bad"); }
 };
 $("#sshNew").onclick = async () => {
   if (sshHasKey && !confirm("Make a new SSH key?\n\nThe current key is kept and goes on working, so nothing stops. Each host then needs the new public key; the dashboard marks the items still on the old one, and the old key is deleted when none are left.")) return;
@@ -369,7 +373,6 @@ $("#sshCopy").onclick = async () => {
 };
 
 async function loadFiles(keep) {
-  loadSshKey();
   const c = await api("api/config");
   $("#roBanner").style.display = c.writable ? "none" : "";
   $("#save").disabled = !c.writable;

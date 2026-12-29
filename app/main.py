@@ -350,7 +350,7 @@ def ssh_public_key():
 # fetch them. Each is public anyway: the scripts are the ones in the project's repository, and a public
 # key is made to be given out. The names are a fixed list; nothing a caller sends picks a path.
 INSTALL_FILES = ("wood-setup.sh", "install-linux-host.sh", "install-proxmox-node.sh", "uninstall.sh",
-                 "wood-gate", "wood-probe", "wood-host-probe")
+                 "wood-gate", "wood-probe", "wood-host-probe", "wood-probe.conf")
 INSTALL_DIR = os.path.join(os.path.dirname(HERE), "host-scripts")
 
 

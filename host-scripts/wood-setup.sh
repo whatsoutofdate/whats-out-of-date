@@ -118,6 +118,10 @@ cd /root/wood-setup
 # still shows errors, and -o names the file to save.
 curl -f -sS -o wood-gate "$server/install/wood-gate"
 
+# Download the settings file for the checks. It only matters for software built from source,
+# and the install script leaves alone one that is already on this host.
+curl -f -sS -o wood-probe.conf "$server/install/wood-probe.conf"
+
 # Download the uninstall script, for the day you want to undo this.
 curl -f -sS -o uninstall.sh "$server/install/uninstall.sh"
 

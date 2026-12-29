@@ -70,8 +70,12 @@ def test_the_installers_use_the_paths_the_gate_and_the_readme_use():
         assert 'echo "command=\\"/usr/local/bin/wood-gate\\",restrict $key" > "/home/$user/.ssh/authorized_keys"' in text
         assert "user=${1:-wood}\n" in text and USER_CHECK in text
         assert f'grep -q -x -E "{KEY_PATTERN}" id_ed25519.pub' in text
+        # the settings file is put in place once and never replaced
+        assert ("if [ ! -e /etc/wood-probe.conf ]; then\n"
+                "    install -o root -g root -m 644 wood-probe.conf /etc/wood-probe.conf\nfi\n") in text
+        assert text.count("/etc/wood-probe.conf") == 3                # the two lines above and the header
     removed = (SCRIPTS / "uninstall.sh").read_text(encoding="utf-8")
-    for path in ('"/etc/sudoers.d/$user"', "/usr/local/sbin/wood-probe", "/usr/local/bin/wood-gate"):
+    for path in ('"/etc/sudoers.d/$user"', "/usr/local/sbin/wood-probe", "/usr/local/bin/wood-gate", "/etc/wood-probe.conf"):
         assert f"rm -f {path}\n" in removed
     assert "user=${1:-wood}\n" in removed and USER_CHECK in removed
     assert 'userdel --remove "$user"\n' in removed
@@ -121,11 +125,11 @@ def test_the_setup_script_fetches_only_files_the_server_hands_out():
     text = (SCRIPTS / "wood-setup.sh").read_text(encoding="utf-8")
     fetched = re.findall(r'curl -f -sS -o (\S+) "\$server/install/(\S+)"', text)
     downloads = [line for _, line in commands("wood-setup.sh") if line.lstrip().startswith("curl ")]
-    assert len(fetched) == len(downloads) == 7                      # every download has this one form
+    assert len(fetched) == len(downloads) == 8                      # every download has this one form
     for saved, name in fetched:
         assert name in served + ("key.pub",)
         assert saved == ("id_ed25519.pub" if name == "key.pub" else name)
-    assert len(served) == 7
+    assert len(served) == 8
     for name in served:
         assert (SCRIPTS / name).is_file()
     assert 'sh install-proxmox-node.sh "$user"\n' in text and 'sh install-linux-host.sh "$user"\n' in text

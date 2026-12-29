@@ -5,8 +5,8 @@
 # It removes:
 #   - the sudo rule for the wood user
 #   - the wood user and its home folder, /home/wood
-#   - /usr/local/sbin/wood-probe and /usr/local/bin/wood-gate, unless another user that an
-#     install script made still needs them
+#   - /usr/local/sbin/wood-probe, /usr/local/bin/wood-gate and the settings file
+#     /etc/wood-probe.conf, unless another user that an install script made still needs them
 #
 # If the install was run with another user name, give the same name here:
 #
@@ -66,12 +66,14 @@ else
 fi
 
 # Look for a sudo rule that still names the checks script. One is left when an install
-# script was also run for another user. Remove the two scripts only when there is none.
+# script was also run for another user. Remove the two scripts and the settings file only when
+# there is none.
 if grep -q -s "/usr/local/sbin/wood-probe" /etc/sudoers.d/*; then
-    echo "Another user still uses the checks script and the gate script, so they stay."
+    echo "Another user still uses the checks script, the gate script and the settings file, so they stay."
 else
     rm -f /usr/local/sbin/wood-probe
     rm -f /usr/local/bin/wood-gate
+    rm -f /etc/wood-probe.conf
 fi
 
 # Done.
