@@ -128,6 +128,9 @@ def check_settings(settings: dict) -> list:
         out.append(str(e))
     if settings.get("theme") is not None and not isinstance(settings.get("theme"), str):
         out.append("settings.theme must be the name of a theme, such as Dark Red")
+    kept = settings.get("theme_versions")
+    if kept is not None and (isinstance(kept, bool) or not isinstance(kept, int) or not 1 <= kept <= 20):
+        out.append("settings.theme_versions must be a whole number from 1 to 20: how many earlier versions of a theme are kept")
     notify = settings.get("notify") or {}
     if not isinstance(notify, dict):
         return out + ["settings.notify must be a mapping of channels"]

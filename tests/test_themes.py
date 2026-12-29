@@ -277,6 +277,102 @@ def test_each_user_who_is_not_an_admin_gets_a_theme_file(web, tmp_path):
     assert (folder / "boss.yaml").exists() and (folder / "user1.yaml").read_text(encoding="utf-8") == changed
 
 
+def test_a_user_changes_their_own_theme_and_an_admin_any_that_was_added(web, tmp_path):
+    main, client, pw = web()
+    admin = signed_in(client, "admin", pw)
+    for name in ("User1", "User2"):
+        assert admin.post("/api/users", headers=H, json={"name": name, "role": "viewer", "password": name + "-password"}).status_code == 200
+    user1 = signed_in(client, "User1", "User1-password")
+    listed = {t["id"]: t for t in user1.get("/api/themes").json()["themes"]}
+    assert listed["user1"]["can_edit"] is True and listed["user2"]["can_edit"] is False and listed["dark-red"]["can_edit"] is False
+    assert user1.get("/api/themes").json()["colours"]["maint"] == "maintenance mode"
+
+    grey = {key: "#%s" % (format(i, "x") * 6) for i, key in enumerate(themes.COLOURS)}
+    assert user1.put("/api/themes/user1", headers=H, json={"mode": "dark", "colors": grey}).status_code == 200
+    text = (tmp_path / "config" / "themes" / "user1.yaml").read_text(encoding="utf-8")
+    assert themes.parse(text) == {"name": "User1", "mode": "dark", "colors": grey}          # the name stays; all else is new
+    assert user1.put("/api/me/theme", headers=H, json={"theme": "user1"}).status_code == 200
+    assert "color-scheme:dark;--bg:#000000;" in user1.get("/theme.css").text
+
+    # only your own, never one that came with WOOD, and nothing but colours
+    r = user1.put("/api/themes/user2", headers=H, json={"mode": "dark", "colors": grey})
+    assert r.status_code == 403 and "only your own theme" in r.json()["detail"]
+    r = user1.put("/api/themes/dark-red", headers=H, json={"mode": "dark", "colors": grey})
+    assert r.status_code == 400 and "cannot be changed" in r.json()["detail"]
+    assert user1.put("/api/themes/no-such", headers=H, json={"mode": "dark", "colors": grey}).status_code == 404
+    for bad, says in (({**grey, "bg": '#fff"\nname: "Hacked'}, "is not a colour"), ({**grey, "font": "#ffffff"}, "unknown colour"),
+                      ({**grey, "bg": "red"}, "is not a colour")):
+        r = user1.put("/api/themes/user1", headers=H, json={"mode": "dark", "colors": bad})
+        assert r.status_code == 422 and says in r.json()["detail"]
+    r = user1.put("/api/themes/user1", headers=H, json={"mode": "dim", "colors": grey})
+    assert r.status_code == 422 and "mode must be light or dark" in r.json()["detail"]
+    assert (tmp_path / "config" / "themes" / "user1.yaml").read_text(encoding="utf-8") == text
+    assert user1.put("/api/config/file", headers=H, json={"name": "themes/user1.yaml", "text": text}).status_code == 403   # still no config editor
+
+    # an admin may change any theme that is a file here
+    assert admin.put("/api/config/file", headers=H, json={"name": "themes/mine.yaml", "text": GOOD}).status_code == 200
+    listed = {t["id"]: t for t in admin.get("/api/themes").json()["themes"]}
+    assert listed["mine"]["can_edit"] and listed["user2"]["can_edit"] and not listed["light-default"]["can_edit"]
+    assert admin.put("/api/themes/mine", headers=H, json={"mode": "light", "colors": {"bg": "#FFFFFF"}}).status_code == 200
+    assert themes.parse((tmp_path / "config" / "themes" / "mine.yaml").read_text(encoding="utf-8")) == {"name": "Mine", "mode": "light", "colors": {"bg": "#ffffff"}}
+    assert admin.put("/api/themes/user2", headers=H, json={"mode": "dark", "colors": grey}).status_code == 200
+
+
+def test_earlier_versions_of_a_theme_are_kept_and_can_be_brought_back(web, tmp_path, monkeypatch):
+    main, client, pw = web()
+    admin = signed_in(client, "admin", pw)
+    for name in ("User1", "User2"):
+        assert admin.post("/api/users", headers=H, json={"name": name, "role": "viewer", "password": name + "-password"}).status_code == 200
+    text = "settings:\n  theme_versions: 3\nitems:\n  - {name: Thing, preset: manual}\n"
+    assert admin.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": text}).status_code == 200
+    for wrong in ("0", "21", "many", "true", "2.5"):
+        r = admin.put("/api/config/file", headers=H, json={"name": "config.yaml", "text": text.replace("3", wrong)})
+        assert r.status_code == 422 and "settings.theme_versions must be a whole number from 1 to 20" in r.json()["detail"]
+    user1 = signed_in(client, "User1", "User1-password")
+    clock = iter(f"20261229-2331{n:02d}" for n in range(60))
+    monkeypatch.setattr(main.configfiles.time, "strftime", lambda fmt: next(clock))
+    shade = lambda n: {"bg": "#%02x%02x%02x" % (n, n, n)}                                  # noqa: E731
+    backups = tmp_path / "data" / "config-backups"
+
+    assert user1.get("/api/themes/user1/versions").json() == {"versions": [], "limit": 3}
+    for n in (1, 2, 3):
+        assert user1.put("/api/themes/user1", headers=H, json={"mode": "dark", "colors": shade(n)}).json() == {"ok": True, "changed": True}
+    assert user1.put("/api/themes/user1", headers=H, json={"mode": "dark", "colors": shade(3)}).json() == {"ok": True, "changed": False}
+    listed = user1.get("/api/themes/user1/versions").json()["versions"]                    # saving the same again keeps nothing
+    assert [v["saved"] for v in listed] == ["2026-12-29 23:31:02", "2026-12-29 23:31:01", "2026-12-29 23:31:00"]
+    assert [(v["mode"], v["colors"]["bg"]) for v in listed] == [("dark", "#020202"), ("dark", "#010101"), ("light", "#f4f5f7")]
+    assert listed[0]["colors"]["panel"] == themes.FALLBACK["dark"]["panel"]                 # filled in, ready for the editor
+
+    # the list is full: the oldest goes only when the person has said so
+    r = user1.put("/api/themes/user1", headers=H, json={"mode": "dark", "colors": shade(4)})
+    assert r.status_code == 409 and "3 earlier versions of this theme are kept" in r.json()["detail"]
+    assert len(list(backups.glob("themes__user1.yaml.*"))) == 3 and '"#030303"' in (tmp_path / "config" / "themes" / "user1.yaml").read_text()
+    assert user1.put("/api/themes/user1", headers=H, json={"mode": "dark", "colors": shade(4), "drop_oldest": True}).status_code == 200
+    listed = user1.get("/api/themes/user1/versions").json()["versions"]
+    assert [v["colors"]["bg"] for v in listed] == ["#030303", "#020202", "#010101"]         # the light one, the oldest, is gone
+
+    # going back is saving an earlier version's colours again
+    old = listed[2]
+    assert user1.put("/api/themes/user1", headers=H, json={"mode": old["mode"], "colors": old["colors"], "drop_oldest": True}).status_code == 200
+    assert "--bg:#010101;" in user1.get("/theme.css?theme=user1").text
+
+    # only for a theme you may change; a version that cannot be read is not offered
+    assert user1.get("/api/themes/user2/versions").status_code == 403
+    assert user1.get("/api/themes/dark-red/versions").status_code == 404
+    assert admin.get("/api/themes/user1/versions").status_code == 200
+    (backups / "themes__user1.yaml.20270101-000000").write_text("not: a theme\n")
+    (backups / "themes__user1.yaml.old").write_text(GOOD)
+    assert len(user1.get("/api/themes/user1/versions").json()["versions"]) == 3
+
+    # the config editor keeps the same number, and deleting a theme deletes its versions
+    assert admin.put("/api/config/file", headers=H, json={"name": "themes/mine.yaml", "text": GOOD}).status_code == 200
+    for n in range(5):
+        assert admin.put("/api/config/file", headers=H, json={"name": "themes/mine.yaml", "text": GOOD.replace("#101010", "#10101%d" % n)}).status_code == 200
+    assert len(list(backups.glob("themes__mine.yaml.*"))) == 3
+    assert admin.delete("/api/config/file?name=themes/mine.yaml", headers=H).status_code == 200
+    assert list(backups.glob("themes__mine.yaml.*")) == [] and len(list(backups.glob("themes__user1.yaml.2026*"))) == 3
+
+
 def test_theme_files_are_checked_when_saved_and_a_broken_one_harms_nothing(web, tmp_path):
     main, client, pw = web()
     admin = signed_in(client, "admin", pw)

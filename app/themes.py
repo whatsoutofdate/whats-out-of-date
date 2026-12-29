@@ -179,20 +179,28 @@ def css(theme, themes: dict) -> str:
             f"@media (prefers-color-scheme:dark){{:root{{{_rules(_default('dark', themes), themes)}}}}}\n")
 
 
-def starter(name: str, themes: dict) -> str:
-    """The text of a new theme file: a copy of the default light theme, to change from there."""
-    base = colours(_default("light", themes), themes)
-    lines = [f"# {name}'s own theme. It starts as a copy of the default light theme.",
-             "# Change the colours below, then pick it under Theme in the menu.",
+def text(name: str, mode: str, colors: dict, first: list) -> str:
+    """The text of a theme file with these colours. `first` is the comment lines at its top. The parts
+    are checked before they are written, so nothing but a name, a mode and colours can end up in it."""
+    parse({"name": name, "mode": mode, "colors": colors})
+    lines = [*first,
              "# A colour is written in quotes, because without them everything after the # is a comment.",
              "# mode is light or dark: it tells the browser how to draw scroll bars and form fields.",
              f"name: {yaml.safe_dump(name, default_style=chr(34)).strip()}",
-             "mode: light",
+             f"mode: {mode}",
              "colors:"]
     width = max(len(k) for k in COLOURS)
     for key, what in COLOURS.items():
-        lines.append(f"  {key + ':':<{width + 1}} \"{base[key]}\"   # {what}")
+        if key in colors:
+            lines.append(f"  {key + ':':<{width + 1}} \"{colors[key].lower()}\"   # {what}")
     return "\n".join(lines) + "\n"
+
+
+def starter(name: str, themes: dict) -> str:
+    """The text of a new theme file: a copy of the default light theme, to change from there."""
+    return text(name, "light", colours(_default("light", themes), themes),
+                [f"# {name}'s own theme. It starts as a copy of the default light theme.",
+                 "# Change its colours under Theme in the menu, then pick it there."])
 
 
 def same_colours(theme: dict, themes: dict) -> bool:

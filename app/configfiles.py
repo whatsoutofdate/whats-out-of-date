@@ -368,6 +368,23 @@ class Files:
         for stale in old[:-KEEP_BACKUPS]:
             os.remove(os.path.join(folder, stale))
 
+    def versions(self, name: str) -> list:
+        """The earlier versions kept of a file, newest first: [(stamp, path)]. A stamp is YYYYMMDD-HHMMSS,
+        the moment that version was replaced."""
+        folder, flat = os.path.join(self.data_dir, "config-backups"), name.replace("/", "__") + "."
+        if not os.path.isdir(folder):
+            return []
+        stamps = sorted((f[len(flat):] for f in os.listdir(folder) if f.startswith(flat) and re.fullmatch(r"\d{8}-\d{6}", f[len(flat):])), reverse=True)
+        return [(stamp, os.path.join(folder, flat + stamp)) for stamp in stamps]
+
+    def keep_versions(self, name: str, keep: int):
+        """Remove all but the newest `keep` earlier versions of a file; keep=0 removes them all."""
+        for _, path in self.versions(name)[max(0, keep):]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
     def write(self, name: str, text):
         """Replace a file (or delete an items or preset file when text is None), keeping a backup of the old one."""
         target = self._path(name)

@@ -759,8 +759,28 @@ colors:
 **Each user who is not an admin gets a theme file of their own**, `config/themes/<user name>.yaml`, made
 when the user is added (and at start-up for users who were there before). It starts as a copy of the
 default light theme and is never overwritten. Once it has been changed, everyone can pick it. An admin
-needs no such file, because an admin can add a theme under any name. In this release the file is edited
-by an admin, or on disk; an editor for it in the page is planned next.
+needs no such file, because an admin can add a theme under any name.
+
+**Changing a theme's colours.** On the Theme page, roll to a theme you may change and press **Change its
+colours**. Each colour has a picker and a text field, and the picture of your dashboard follows every
+change; nothing is kept until you press **Save**. "Take the colours of" starts you from any other theme.
+A colour that will be hard to read is pointed out, but nothing stops you from saving it. A user may
+change their own theme only. An admin may change any theme that is a file in `config/themes/`. The
+themes that come with What's Out of Date cannot be changed: download one and add it as a new theme
+file to change a copy.
+
+**Going back.** Every save keeps the theme as it was before, in `data/config-backups`, where the earlier
+versions of every config file go. In the editor, "or an earlier version" lists them by the time they
+were replaced; choose one to see it in the picture, and press **Save** to make it the theme again. Ten
+are kept for each theme. When the list is full you are asked before a save deletes the oldest. To keep
+more or fewer, from 1 to 20:
+
+```yaml
+settings:
+  theme_versions: 5
+```
+
+Deleting a theme file deletes its earlier versions too.
 
 **Sharing a theme.** Every theme on the Theme page has a **Download** link that gives you its YAML file.
 To keep a user's theme under a name of its own, download it and add it with **New theme file**, which

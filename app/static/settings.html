@@ -53,6 +53,14 @@ dialog h2{margin:0 0 6px;font-size:16px}
 dialog label{display:block;font-weight:600;margin:12px 0 4px}
 dialog input[type=text]{width:100%}
 dialog .row{margin:16px 0 0;gap:8px}
+.rollwrap.locked{opacity:.45;pointer-events:none}
+.terows{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 22px;margin:12px 0}
+.terow{display:flex;align-items:center;gap:8px;min-width:0}
+.terow input[type=color]{width:40px;height:32px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel);flex:none;cursor:pointer}
+.terow input[type=text]{width:96px;font-family:var(--mono);font-size:13px;flex:none}
+.terow input.wrong{border-color:var(--bad)}
+.terow div{min-width:0}
+.terow .hard{color:var(--warn);font-weight:600}
 #themeStage{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-top:10px}
 #themeFrame{display:block;border:0;transform-origin:0 0;pointer-events:none}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
@@ -235,9 +243,28 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
         <div><div class="name" id="themeName"></div><div class="sub" id="themeSub"></div></div>
         <div class="row mid">
           <button id="themeUse" class="primary">Use this theme</button>
+          <button id="themeEdit">Change its colours</button>
           <a id="themeGet" download>Download</a>
         </div>
       </div>
+    </div>
+  </div>
+  <div class="card" id="themeEditor" hidden>
+    <h2 id="teTitle">Colours</h2>
+    <p>Each change shows at once in the picture below. Nothing is kept until you press Save.</p>
+    <div class="row mid">
+      <label for="teMode" style="font-weight:600">Mode</label>
+      <select id="teMode" title="Tells the browser how to draw scroll bars and form fields"><option value="light">light</option><option value="dark">dark</option></select>
+      <label for="teFrom" style="font-weight:600">Take the colours of</label>
+      <select id="teFrom"></select>
+      <label for="teOld" style="font-weight:600">or an earlier version</label>
+      <select id="teOld"></select>
+    </div>
+    <div class="terows" id="teRows"></div>
+    <div class="msg" id="teMsg" role="alert"></div>
+    <div class="row mid">
+      <button id="teSave" class="primary">Save</button>
+      <button id="teCancel">Cancel</button>
     </div>
   </div>
   <div class="card">
@@ -295,7 +322,7 @@ async function api(url, method = "GET", body) {
   const r = await fetch(url, opt);
   if (r.status === 401) { location.href = "login"; throw new Error("signed out"); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(data.detail || `Request failed (${r.status})`), {status: r.status});
   return data;
 }
 function say(id, text, kind) { const el = $(id); el.textContent = text || ""; el.className = "msg " + (kind || ""); }
@@ -387,7 +414,7 @@ function rollTo(id, smooth, el) {
 let rollAim = null, rollAimTimer = 0;
 function rollStep(by) {
   const n = themeList.length, from = themeList.findIndex(t => t.id === (rollAim ?? themeOn));
-  if (!n) return;
+  if (!n || teOf) return;
   if (rollBest && rollBest.dataset.copy) rollTo(rollBest.dataset.id, false);    // on a copy: step from the real one
   let to = from + by, round = 0;
   if (Math.abs(by) === 1 && (to < 0 || to >= n)) { round = by; to = (to + n) % n; }
@@ -420,6 +447,8 @@ function rollPaint() {
   $("#themeUse").style.display = themeData.can_choose && t ? "" : "none";
   $("#themeUse").disabled = id === used;
   $("#themeUse").textContent = id === used ? "In use" : "Use this theme";
+  const full = themeData.themes.find(x => x.id === id);
+  $("#themeEdit").style.display = full && full.can_edit ? "" : "none";
   $("#themeGet").style.display = id ? "" : "none";
   if (id) $("#themeGet").href = "api/themes/" + encodeURIComponent(id) + "/download";
   clearTimeout(themeTimer);
@@ -434,7 +463,7 @@ function themeFit() {
   stage.style.height = Math.round(high * by) + "px";
 }
 function themePreview() {
-  if (themeOn == null) return;
+  if (themeOn == null || teOf) return;                   // while a theme is being changed the picture shows the changes
   const frame = $("#themeFrame"), name = encodeURIComponent(themeOn || "default");
   themeFit();
   let link = null;
@@ -479,6 +508,109 @@ $("#themeUse").onclick = async () => {
     themeData = await api("api/themes"); showThemes(true); say("#themeMsg", "Done.", "ok");
   } catch (e) { say("#themeMsg", e.message, "bad"); }
 };
+// ---- changing a theme's colours: your own theme, or for an admin any theme that was added here
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+let teOf = null;                                         // the id of the theme being changed
+// What a colour picker can hold: six digits. A short colour is spelled out; see-through is left off.
+const hex6 = v => { v = v.slice(1); if (v.length < 5) v = [...v].map(c => c + c).join(""); return "#" + v.slice(0, 6).toLowerCase(); };
+function contrast(a, b) {
+  const lum = v => { const c = [1, 3, 5].map(i => parseInt(hex6(v).slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + .05) / (lo + .05);
+}
+const teFields = () => [...$("#teRows").querySelectorAll("input[type=text]")];
+const teColours = () => Object.fromEntries(teFields().map(f => [f.dataset.k, f.value.trim()]));
+// Show the colours as they stand in the picture, and say which ones will be hard to read.
+function tePaint() {
+  const c = teColours(), fine = k => HEX.test(c[k]);
+  teFields().forEach(f => f.classList.toggle("wrong", !fine(f.dataset.k)));
+  const wrong = THEME_KEYS.filter(k => !fine(k));
+  $("#teSave").disabled = wrong.length > 0;
+  say("#teMsg", wrong.length ? "A colour is a # and 3, 6 or 8 digits or letters a to f, for example #1f8a5b." : "", "bad");
+  const on = {text: ["panel", "bg"], muted: ["panel", "bg"], ok: ["chip"], info: ["chip"], warn: ["chip"], bad: ["chip"], maint: ["chip"], bg: ["accent"]};
+  for (const [k, backs] of Object.entries(on)) {
+    const low = fine(k) && backs.every(fine) ? Math.min(...backs.map(b => contrast(c[k], c[b]))) : 9;
+    $("#teRows").querySelector(`[data-hard="${k}"]`).textContent = low < 3 ? ` Hard to read on ${k === "bg" ? "the accent" : backs.length > 1 ? "the page" : "a pill"}.` : "";
+  }
+  let root = null;
+  try { root = $("#themeFrame").contentDocument.documentElement; } catch (e) { root = null; }
+  if (!root) return;
+  root.style.colorScheme = $("#teMode").value;
+  THEME_KEYS.filter(fine).forEach(k => root.style.setProperty("--" + k, c[k]));
+}
+function teFill(colors, mode) {
+  $("#teMode").value = mode;
+  $("#teRows").innerHTML = THEME_KEYS.map(k => `<div class="terow">
+    <input type="color" data-k="${k}" value="${esc(hex6(colors[k]))}" aria-label="${k}: pick a colour">
+    <input type="text" data-k="${k}" value="${esc(colors[k])}" maxlength="9" spellcheck="false" autocomplete="off" aria-label="${k}: the colour as text">
+    <div><b>${k}</b> <span class="sub" style="display:inline">${esc(themeData.colours[k] || "")}.</span><span class="hard" data-hard="${k}"></span></div></div>`).join("");
+  tePaint();
+}
+function teClose() {
+  teOf = null;
+  $("#themeEditor").hidden = true;
+  $(".rollwrap").classList.remove("locked"); $("#themeFind").disabled = false;
+  try { $("#themeFrame").contentDocument.documentElement.style.cssText = ""; } catch (e) { /* the picture is reloading */ }
+  themePreview();
+}
+$("#themeEdit").onclick = () => {
+  const t = themeData.themes.find(x => x.id === themeOn);
+  if (!t || !t.can_edit) return;
+  teOf = t.id;
+  $("#teTitle").textContent = "Colours of " + t.name;
+  $("#teFrom").innerHTML = `<option value="">choose a theme</option>` + themeData.themes.filter(x => x.id !== t.id && !(x.untouched))
+    .map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  teFill(t.colors, t.mode);
+  teVersions(t.id);
+  $("#themeEditor").hidden = false;
+  $(".rollwrap").classList.add("locked"); $("#themeFind").disabled = true;
+  $("#themeEditor").scrollIntoView({behavior: "smooth", block: "nearest"});
+};
+$("#teRows").oninput = e => {
+  const k = e.target.dataset.k, row = e.target.closest(".terow");
+  if (!k) return;
+  if (e.target.type === "color") row.querySelector("input[type=text]").value = e.target.value;
+  else if (HEX.test(e.target.value.trim())) row.querySelector("input[type=color]").value = hex6(e.target.value.trim());
+  tePaint();
+};
+$("#teMode").onchange = tePaint;
+$("#teFrom").onchange = () => {
+  const from = themeData.themes.find(x => x.id === $("#teFrom").value);
+  if (from) { $("#teOld").value = ""; teFill(from.colors, from.mode); }
+};
+// Earlier versions: each save keeps what it replaced. Choosing one puts its colours in the fields, and
+// Save then makes it the theme again, which is how you go back.
+let teOld = [];
+async function teVersions(id) {
+  $("#teOld").innerHTML = `<option value="">none saved yet</option>`; $("#teOld").disabled = true; teOld = [];
+  try {
+    const d = await api("api/themes/" + encodeURIComponent(id) + "/versions");
+    if (teOf !== id || !d.versions.length) return;
+    teOld = d.versions;
+    $("#teOld").innerHTML = `<option value="">choose one of ${teOld.length} (${d.limit} are kept)</option>`
+      + teOld.map((v, i) => `<option value="${i}">as it was until ${esc(v.saved)}</option>`).join("");
+    $("#teOld").disabled = false;
+  } catch (e) { /* the editor works without the list */ }
+}
+$("#teOld").onchange = () => { const v = teOld[$("#teOld").value]; if (v) { $("#teFrom").value = ""; teFill(v.colors, v.mode); } };
+$("#teCancel").onclick = teClose;
+$("#teSave").onclick = async () => {
+  try {
+    const body = {mode: $("#teMode").value, colors: teColours()};
+    try { await api("api/themes/" + encodeURIComponent(teOf), "PUT", body); }
+    catch (e) {
+      // the list of earlier versions is full: ask before the oldest is deleted to make room
+      if (e.status !== 409 || !confirm(e.message + " Save anyway?")) throw e;
+      await api("api/themes/" + encodeURIComponent(teOf), "PUT", {...body, drop_oldest: true});
+    }
+    const saved = teOf;
+    themeData = await api("api/themes");
+    teClose(); showThemes(true);
+    if (themeInUse() === saved) document.querySelector('link[href^="theme.css"]').href = "theme.css?" + Date.now();   // it is the one in use: repaint this page
+    say("#themeMsg", "Saved.", "ok");
+  } catch (e) { say("#teMsg", e.message, "bad"); }
+};
+
 async function loadThemes() {
   try { themeData = await api("api/themes"); showThemes(false); themeFit(); }
   catch (e) { say("#themeMsg", e.message, "bad"); }
@@ -723,7 +855,8 @@ $("#newThemeForm").onsubmit = async e => {
   } catch (err) { say("#ntMsg", err.message, "bad"); }
 };
 $("#delFile").onclick = async () => {
-  if (!confirm(`Delete ${currentFile}? A copy is kept in data/config-backups.`)) return;
+  const gone = currentFile.startsWith("themes/") ? "Its earlier versions are deleted too, so this cannot be undone." : "A copy is kept in data/config-backups.";
+  if (!confirm(`Delete ${currentFile}? ${gone}`)) return;
   try { await api("api/config/file?name=" + encodeURIComponent(currentFile), "DELETE"); loadedText = $("#editor").value; await loadFiles(); say("#cfgMsg", "Deleted.", "ok"); }
   catch (e) { say("#cfgMsg", e.message, "bad"); }
 };

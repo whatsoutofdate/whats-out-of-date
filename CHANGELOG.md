@@ -12,7 +12,9 @@ this file says so when they do.
   shows their own dashboard in each theme before anything changes. A theme
   is a YAML file, so your own go in `config/themes/` (Settings > Configuration has **New theme file**, which can start from an uploaded theme file), and
   every theme can be downloaded to share. Each user who is not an admin gets a theme file of their own,
-  `config/themes/<user name>.yaml`. With nothing set, the pages look exactly as before.
+  `config/themes/<user name>.yaml`, and can change its colours on the Theme page with pickers and a live
+  picture; an admin can change any theme added there. Earlier versions of a theme are kept (ten, or
+  `settings.theme_versions`) and can be brought back from the editor. With nothing set, the pages look exactly as before.
 - Status text is bolder, so its colour is easier to tell on a light background.
 - The solid red pill on the dashboard is now readable in dark mode: its text was white on light red.
 

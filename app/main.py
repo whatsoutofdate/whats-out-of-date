@@ -36,7 +36,8 @@ if PUBLIC_STATUS:
     OPEN_PATHS |= STATUS_PATHS
 PAGES = {"/", "/settings"}
 # What a viewer may do besides read: start checks, sign out, change their own password, order and theme.
-VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order|me/theme)$")
+# A viewer may also save a theme, but the route lets them save only the one that is their own.
+VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order|me/theme|themes/[^/]+)$")
 ADMIN_ONLY_READS = ("/api/users", "/api/keys", "/api/config", "/api/secrets")
 
 
@@ -239,17 +240,103 @@ def list_themes(request: Request):
     who = request.state.who
     known, problems = engine.themes()
     owners = {} if auth.off else {u["name"].casefold(): u["name"] for u in auth.users() if u["role"] != "admin"}
-    out = []
+    out, can_write = [], files.writable()
     for t in known.values():
         owner = owners.get(t["id"], "") if t["source"] == "custom" else ""
         out.append({"id": t["id"], "name": t["name"], "mode": t["mode"], "source": "user" if owner else t["source"],
                     "owner": owner, "untouched": bool(owner) and themes.same_colours(t, known),
-                    "colors": themes.colours(t, known)})
+                    "can_edit": can_write and _may_change(who, t), "colors": themes.colours(t, known)})
     out.sort(key=_family)
     mine = themes.find(_view(request).get("theme"), known)
     default = themes.find(engine.settings.get("theme"), known)
     return {"themes": out, "mine": mine["id"] if mine else "", "default": default["id"] if default else "",
-            "can_choose": _has_view(who), "problems": problems if who.admin else []}
+            "can_choose": _has_view(who), "problems": problems if who.admin else [], "colours": themes.COLOURS}
+
+
+def _may_change(who, theme: dict) -> bool:
+    """An admin may change any theme that is a file in the config folder. Anyone else may change only
+    the one that carries their own user name. The themes that come with WOOD are never changed."""
+    if theme["source"] != "custom":
+        return False
+    return bool(who.admin or (_has_view(who) and who.name.casefold() == theme["id"]))
+
+
+class ThemeEdit(BaseModel):
+    mode: str
+    colors: dict[str, str]
+    drop_oldest: bool = False       # the list of earlier versions is full, and the oldest may go
+
+
+def _versions_kept() -> int:
+    """How many earlier versions of a theme are kept: settings.theme_versions, 10 unless set."""
+    kept = engine.settings.get("theme_versions")
+    return kept if isinstance(kept, int) and not isinstance(kept, bool) and 1 <= kept <= 20 else 10
+
+
+def _theme_file(theme: dict) -> str:
+    return f"{themes.FOLDER}/{os.path.basename(theme['path'])}"
+
+
+@app.get("/api/themes/{ident}/versions")
+def theme_versions(ident: str, request: Request):
+    """The earlier saved versions of a theme, newest first, for whoever may change it. Each is the theme
+    as it was until the moment in `saved`, when a save replaced it."""
+    known, _ = engine.themes()
+    theme = known.get(ident.lower())
+    if not theme or theme["source"] != "custom":
+        raise HTTPException(404, "There is no such theme that can be changed.")
+    if not _may_change(request.state.who, theme):
+        raise HTTPException(403, "You can see the earlier versions of your own theme only.")
+    out = []
+    for stamp, path in files.versions(_theme_file(theme)):
+        try:
+            if os.path.getsize(path) > themes.MAX_BYTES:
+                continue
+            with open(path, encoding="utf-8") as f:
+                old = themes.parse(f.read(), theme["id"])
+        except (OSError, ValueError):
+            continue                                    # a version that cannot be used is not offered
+        when = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}"
+        out.append({"saved": when, "mode": old["mode"], "colors": themes.colours(old, known)})
+    return {"versions": out, "limit": _versions_kept()}
+
+
+@app.put("/api/themes/{ident}")
+def save_theme(ident: str, body: ThemeEdit, request: Request):
+    """Save a theme's mode and colours from the editor on the Theme page. Its name stays as it is."""
+    who = request.state.who
+    known, _ = engine.themes()
+    theme = known.get(ident.lower())
+    if not theme:
+        raise HTTPException(404, "There is no such theme.")
+    if theme["source"] != "custom":
+        raise HTTPException(400, f"{theme['name']} comes with What's Out of Date and cannot be changed. Download it and "
+                                 "add it as a new theme file to change a copy.")
+    if not _may_change(who, theme):
+        raise HTTPException(403, "You can change only your own theme.")
+    if not files.writable():
+        raise HTTPException(400, "The config folder is read-only, so themes cannot be changed from here.")
+    name, kept = _theme_file(theme), _versions_kept()
+    try:
+        text = themes.text(theme["name"], body.mode, body.colors,
+                           [f"# {theme['name']}. Last changed with the editor under Theme in the menu."])
+        wanted = themes.parse(text)
+        if wanted["mode"] == theme["mode"] and wanted["colors"] == theme["colors"]:
+            return {"ok": True, "changed": False}       # nothing new: do not spend a version on it
+        problem = _problem(name, text)
+        if problem:
+            raise HTTPException(422, problem)
+        # Saving keeps what is there now as an earlier version. When the list is full the oldest has to
+        # go, and that is only done when the person has said so.
+        if len(files.versions(name)) >= kept and not body.drop_oldest:
+            raise HTTPException(409, f"{kept} earlier versions of this theme are kept, and the list is full. "
+                                     "Saving will delete the oldest one.")
+        files.write(name, text)
+        files.keep_versions(name, kept)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    engine.load_config()
+    return {"ok": True, "changed": True}
 
 
 class ThemeChoice(BaseModel):
@@ -637,6 +724,8 @@ def config_save(body: FileText):
         if problem:
             raise HTTPException(422, problem)
         files.write(body.name, body.text)
+        if body.name.startswith(themes.FOLDER + "/"):
+            files.keep_versions(body.name, _versions_kept())
     except ValueError as e:
         raise _bad(e)
     engine.load_config()
@@ -650,6 +739,8 @@ def config_delete(name: str):
         if problem:
             raise HTTPException(422, "Something still uses this file: " + problem)
         files.write(name, None)
+        if name.startswith(themes.FOLDER + "/"):
+            files.keep_versions(name, 0)                # a theme that is deleted takes its earlier versions with it
     except ValueError as e:
         raise _bad(e)
     engine.load_config()

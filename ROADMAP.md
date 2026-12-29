@@ -10,12 +10,9 @@ chosen. Nothing in this file is a promise or a date.
 
 Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not here.
 
-1. **Themes, part two: an editor in the page.** Themes themselves are done: files, the default for
-   everyone, a choice per user and a file per user. Still to do is changing a theme's colours in the page,
-   with a preview, so that a user can edit their own theme file without an admin.
-2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
+1. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button were the first parts of this.
-3. **A rewrite of the documentation**, as the last step before 1.0.
+2. **A rewrite of the documentation**, as the last step before 1.0.
 
 Smaller things:
 
