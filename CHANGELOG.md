@@ -3,7 +3,7 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.6.0
 
 - **Fixed: a component that is not installed was given a made-up version.** On a host with no Node.js
   the shell's complaint, "wood-probe: 90: node: not found", was read as version 90 and shown as up to

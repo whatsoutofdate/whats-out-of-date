@@ -10,9 +10,7 @@ chosen. Nothing in this file is a promise or a date.
 
 Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not here.
 
-1. **Styles: density, text size and font.** The other half of how the pages look, kept apart from
-   themes. The notes on it are under "Styles" below.
-2. **What the distribution itself says.** Two things a Linux distribution knows that the vulnerability
+1. **What the distribution itself says.** Two things a Linux distribution knows that the vulnerability
    databases do not. The notes on it are under "What the distribution says" below.
    - **Updates waiting on a host.** An operating system item shows whether the release is still
      supported, but not whether the host is patched. A new read-only question for the host probes, "how
@@ -23,25 +21,12 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
      without changing that version. Both publish, for each CVE and package, which package version has
      the fix. For a component that comes from a distribution package, each CVE would be marked as fixed
      by the distribution or not, and the count would say so: "45 CVEs, 41 fixed by Debian".
-3. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
-   Ignore button were the first parts of this.
-4. **More ready-made presets for common homelab apps.** pfSense and Blue Iris each have a preset that
+2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard, the
+   Ignore button and removing a component that is not installed were the first parts of this.
+3. **More ready-made presets for common homelab apps.** pfSense and Blue Iris each have a preset that
    knows how to ask the app for its version. The same for other apps people commonly run, so that
    tracking one is a name and an address, not a probe to work out.
-5. **A rewrite of the documentation**, as the last step before 1.0.
-
-### Styles
-
-A theme is colours only, on purpose. Row height, text size and font would be a second kind of file, a
-style, chosen separately, so that any theme can be combined with any style.
-
-What it asks of code written now:
-
-- **A theme file holds colours and nothing else.** Anything else in one is refused, so a later style
-  setting cannot collide with what people have already written in their themes.
-- **The pages keep sizes and fonts apart from colours.** Colours come from the one shared sheet; a style
-  would be a second sheet beside it, with its own setting (`style:`) next to `theme:` in `config.yaml` and
-  in a user's file.
+4. **A rewrite of the documentation**, as the last step before 1.0.
 
 ### What the distribution says
 
@@ -134,8 +119,8 @@ Choices already made, with the reason, so they are not reopened by accident.
 - **The configuration files are the source of truth.** Anything WOOD writes for you goes into a file you can
   read, with a backup of the version it replaced. There is no hidden setting in the database.
 - **WOOD only rewrites text it owns.** It rewrites the `settings.groups` block and the whole of
-  `ignores.yaml`. It does not insert text into lines you wrote. It may delete a line of yours when you ask
-  it to and it can confirm that nothing else changed.
+  `ignores.yaml`. It does not insert text into lines you wrote. It may delete a line of yours, or one entry
+  of a list, when you ask it to and it can confirm that nothing else changed.
 - **Dashboard order lives in one place**, `settings.groups`, not as a position on every item.
 - **A support state never hides a CVE.** Maintenance mode says who still ships fixes. It does not change
   which CVEs are matched or shown.
@@ -143,5 +128,9 @@ Choices already made, with the reason, so they are not reopened by accident.
   added to the list by name.
 - **Only colours reach the page from a theme.** A value that is not a plain colour is refused, so a theme file
   shared by someone else cannot carry anything but colours.
+- **A theme is colours and a style is sizes and font**, in separate files chosen separately, so any theme
+  goes with any style. Only numbers within limits and font names from a fixed list reach the page from a style.
+- **A failed check is never read for a version.** How the command ended is looked at first. "Not installed"
+  is its own answer, with no version, and is the only state in which a component can be removed with a button.
 - **What a host runs is decided on the host.** Software built from source is listed in a root-only file on
   the host itself. WOOD sends a name, never a path or a user, and WOOD cannot write that file.
