@@ -367,12 +367,12 @@ async function openPanel(id, quiet) {
       ${maint(d) ? `<div>Support</div><div><span style="color:var(--maint);font-weight:600">Maintenance mode</span> · security fixes ${d.support_until ? "until " + esc(d.support_until) : "only"}${d.support_note ? `<div class="sub">${esc(d.support_note)}</div>` : ""}</div>` : ""}
       <div>Checked</div><div>${d.checked_at ? new Date(d.checked_at).toLocaleString() : "never"}</div>
       ${d.old_key ? `<div>SSH key</div><div><span style="color:var(--warn);font-weight:600">Old SSH key</span> · this host still only accepts the key that was replaced. It keeps working, but put the new public key on it; the list is under Settings &gt; Configuration.</div>` : ""}
-      ${d.detect_error ? `<div>Detection</div><div><div class="err" style="max-width:none;color:var(--bad)">${esc(d.detect_error)}</div>${d.parent && notInstalled(d)
-        ? `<div style="text-align:right;margin-top:8px"><button class="adminonly" id="dropComp" title="Takes it off the components list of the item it belongs to, in the configuration">Remove this component</button></div>` : ""}</div>` : ""}
+      ${d.detect_error ? `<div>Detection</div><div class="err" style="max-width:none">${esc(d.detect_error)}</div>` : ""}
       ${d.latest_error ? `<div>Upstream</div><div class="err">${esc(d.latest_error)}</div>` : ""}
     </div>
     <div class="row" style="margin-top:14px"><button id="recheck">Re-check this item</button>
-    ${d.manual_entry ? `<input type="text" class="adminonly" id="manualV" placeholder="installed version" value="${esc(d.manual)}" size="16"><button class="adminonly" id="saveV">Save version</button>` : ""}</div>
+    ${d.manual_entry ? `<input type="text" class="adminonly" id="manualV" placeholder="installed version" value="${esc(d.manual)}" size="16"><button class="adminonly" id="saveV">Save version</button>` : ""}
+    ${d.parent && notInstalled(d) ? `<button class="adminonly" id="dropComp" style="margin-left:auto" title="Takes it off the components list of the item it belongs to, in the configuration">Remove this component</button>` : ""}</div>
     <h3>Known vulnerabilities${notInstalled(d) ? "" : " in " + (esc(d.current) || "this version")}</h3>`;
   if (d.mode === "digest") h += `<div class="sub">This container runs an untagged image (e.g. :latest), so only its image digest is known. Pin a version tag to get CVE matching.</div>`;
   else if (notInstalled(d)) h += `<div class="sub">Nothing to check: it is not installed, so there is no version to look up.</div>`;
