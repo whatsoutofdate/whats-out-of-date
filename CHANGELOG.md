@@ -3,7 +3,7 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.5.1
 
 - **Blue Iris**: the day the maintenance plan ends is shown, and when Blue Iris itself names a newer
   version than the change log does, that one is used. If the Blue Iris user is an administrator, Blue
