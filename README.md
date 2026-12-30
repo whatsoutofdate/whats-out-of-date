@@ -810,6 +810,52 @@ Deleting a theme file deletes its earlier versions too.
 To keep a user's theme under a name of its own, download it and add it with **New theme file**, which
 asks for the new name. To offer a theme for inclusion, send that file.
 
+## Styles
+
+A style sets how big the text is, how much room there is around rows, cards and menu entries, and the
+font. It is chosen apart from the theme, so any colours go with any style. Nine come with What's Out of
+Date:
+
+| Style | Text | Spacing | Font |
+|---|---|---|---|
+| Normal | 100% | 100% | the device's own |
+| Compact | 100% | 60% | the device's own |
+| Dense | 90% | 55% | the device's own |
+| Roomy | 100% | 140% | the device's own |
+| Large text | 115% | 105% | the device's own |
+| Extra large text | 135% | 110% | the device's own |
+| Easy reading | 115% | 125% | wide, open letters |
+| Serif | 100% | 100% | a book font |
+| Terminal | 95% | 75% | every letter the same width |
+
+**Theme**, under your name in the menu, lists them under **Choose a style**. Picking one shows it in the
+picture of your dashboard. Nothing changes until you press **Use this style**. Your choice is kept with
+your account and follows you to any device you sign in on.
+
+An admin can press **Make it the default for everyone**, which writes one line to `config.yaml`. The
+login page, and everyone who has not chosen a style of their own, then get it:
+
+```yaml
+settings:
+  style: Compact
+```
+
+### Your own style
+
+Under **Settings > Configuration**, add a file named `styles/<name>.yaml`:
+
+```yaml
+name: "Wall display"
+text: 125        # how big the text is, as a percentage of the normal size (80 to 150)
+spacing: 70      # room around rows, cards and menu entries, as a percentage (50 to 175)
+font: system     # system, readable, serif or mono
+```
+
+Only `name` is needed; a setting you leave out stays normal. A style file holds these four settings
+and nothing else. The fonts are ones the device already has: nothing is downloaded, and a style cannot
+name a font of its own. A file with a mistake in it is left out and named on the Configuration page; it
+never stops the pages from loading.
+
 ## Roadmap
 
 What is planned and what might come later is in [ROADMAP.md](ROADMAP.md), together with the design choices

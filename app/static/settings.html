@@ -6,11 +6,12 @@
 <title>Settings - What's Out of Date</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%231c2330%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5.5%27 stroke=%27%234cc38a%27 stroke-width=%272%27 fill=%27none%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
 <style>
 :root{--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-h1{font-size:20px;margin:0;letter-spacing:-.01em}
+body{margin:0;background:var(--bg);color:var(--text);font:calc(14px*var(--fs,1))/1.45 var(--font,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}
+h1{font-size:calc(20px*var(--fs,1));margin:0;letter-spacing:-.01em}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 14px;border-radius:8px;cursor:pointer;text-decoration:none;display:inline-block}
 button:hover,.btn:hover{border-color:var(--muted)}
 button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
@@ -18,10 +19,10 @@ button.danger{color:var(--bad)}
 button:disabled{opacity:.55;cursor:default}
 input[type=text],input[type=password],select,textarea{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--info);outline-offset:1px}
-label{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
-.msg{margin-top:10px;font-size:13px;min-height:19px}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+label{display:block;font-size:calc(12px*var(--fs,1));color:var(--muted);margin:0 0 4px}
+.msg{margin-top:10px;font-size:calc(13px*var(--fs,1));min-height:19px}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
 header{display:flex;align-items:center;gap:12px;padding:18px 28px 6px;flex-wrap:wrap}
-h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:10px}
+h1 span{color:var(--muted);font-weight:400;font-size:calc(13px*var(--fs,1));margin-left:10px}
 .spacer{flex:1}
 main{padding:10px 28px 60px;max-width:1080px}
 section{display:none}section.on{display:block}
@@ -39,17 +40,21 @@ section{display:none}section.on{display:block}
   background:var(--panel);color:var(--text);cursor:pointer;font-weight:600;white-space:nowrap;overflow:hidden;backface-visibility:hidden}
 .rollitem.sel{box-shadow:0 0 0 2px var(--info)}
 .rollitem .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
-.rollitem .used{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.rollitem .used{font-size:calc(11px*var(--fs,1));font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .rollitem i{width:26px;height:8px;border-radius:4px;flex:none}
 .rollitem u{width:10px;height:10px;border-radius:50%;flex:none;margin-left:-4px}
 .rollside{flex:1 1 200px;display:flex;flex-direction:column;gap:8px;min-width:0}
-.rollside .name{font-size:17px;font-weight:700}
+.stylepicks{display:flex;gap:8px;flex-wrap:wrap}
+.stylepicks button{border-radius:999px;padding:5px 13px}
+.stylepicks button.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.stylename{font-weight:700}
+.rollside .name{font-size:calc(17px*var(--fs,1));font-weight:700}
 .rollside .row{gap:8px;margin:0}
 .rollstep{display:flex;flex-direction:column;gap:6px}
 .rollstep button{padding:4px 10px;line-height:1}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:18px 20px;width:min(480px,92vw)}
 dialog::backdrop{background:rgba(0,0,0,.45)}
-dialog h2{margin:0 0 6px;font-size:16px}
+dialog h2{margin:0 0 6px;font-size:calc(16px*var(--fs,1))}
 dialog label{display:block;font-weight:600;margin:12px 0 4px}
 dialog input[type=text]{width:100%}
 dialog .row{margin:16px 0 0;gap:8px}
@@ -57,28 +62,28 @@ dialog .row{margin:16px 0 0;gap:8px}
 .terows{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 22px;margin:12px 0}
 .terow{display:flex;align-items:center;gap:8px;min-width:0}
 .terow input[type=color]{width:40px;height:32px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel);flex:none;cursor:pointer}
-.terow input[type=text]{width:96px;font-family:var(--mono);font-size:13px;flex:none}
+.terow input[type=text]{width:96px;font-family:var(--mono);font-size:calc(13px*var(--fs,1));flex:none}
 .terow input.wrong{border-color:var(--bad)}
 .terow div{min-width:0}
 .terow .hard{color:var(--warn);font-weight:600}
 #themeStage{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-top:10px}
 #themeFrame{display:block;border:0;transform-origin:0 0;pointer-events:none}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
-.card h2{font-size:15px;margin:0 0 4px}
-.card p{color:var(--muted);margin:0 0 12px;font-size:13px;max-width:78ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:calc(16px*var(--pad,1)) 18px;margin-bottom:calc(14px*var(--pad,1))}
+.card h2{font-size:calc(15px*var(--fs,1));margin:0 0 4px}
+.card p{color:var(--muted);margin:0 0 12px;font-size:calc(13px*var(--fs,1));max-width:78ch}
 .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
 .row.mid{align-items:center}
 table{width:100%;border-collapse:collapse;margin-top:6px}
-th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
-td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:calc(11.5px*var(--fs,1));text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;text-align:left;padding:calc(8px*var(--pad,1)) 10px;border-bottom:1px solid var(--line)}
+td{padding:calc(9px*var(--pad,1)) 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 tr:last-child td{border-bottom:0}
 td.act{text-align:right;white-space:nowrap}td.act button{padding:4px 10px;margin-left:6px}
-.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;background:var(--chip);white-space:nowrap}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:calc(12px*var(--fs,1));font-weight:700;background:var(--chip);white-space:nowrap}
 .pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}
-code,.mono{font-family:var(--mono);font-size:12.5px}
+code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
 /* The editor is a transparent text box over a coloured copy of the same text, kept in step as you type. */
 .code{position:relative;height:min(62vh,640px);min-height:160px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden;resize:vertical;
-  font-family:var(--mono);font-size:13px;line-height:1.5;tab-size:2}
+  font-family:var(--mono);font-size:calc(13px*var(--fs,1));line-height:1.5;tab-size:2}
 .code:focus-within{outline:2px solid var(--info);outline-offset:1px}
 .code pre,.code textarea{position:absolute;inset:0;margin:0;padding:10px 12px;border:0;border-radius:0;font:inherit;line-height:inherit;tab-size:inherit;white-space:pre;letter-spacing:0;background:transparent}
 .code pre{overflow:hidden;color:var(--text);pointer-events:none}
@@ -89,7 +94,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 .y-a{color:var(--y-anchor)}.y-c{color:var(--muted);font-style:italic}.y-p{color:var(--muted)}
 .once{border:1px solid var(--ok);border-radius:10px;padding:12px 14px;margin-top:12px;display:none}
 .once.on{display:block}
-.once .mono{font-size:14px;user-select:all;overflow-wrap:anywhere}
+.once .mono{font-size:calc(14px*var(--fs,1));user-select:all;overflow-wrap:anywhere}
 .banner{background:var(--panel);border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px 14px;margin:0 0 14px}
 .empty{color:var(--muted);padding:10px}
 /* Phones: tables become stacked rows and form fields take the full width, so nothing runs off the side. */
@@ -103,7 +108,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
   tr:last-child{border-bottom:0}
   td{display:block;padding:0;border:0;min-width:0}
   td:first-child{flex:1 1 50%;overflow-wrap:anywhere}
-  td[data-label]{flex:1 1 100%;font-size:13px}
+  td[data-label]{flex:1 1 100%;font-size:calc(13px*var(--fs,1))}
   td[data-label]::before{content:attr(data-label) ": ";color:var(--muted)}
   td.act{flex:1 1 100%;text-align:left;white-space:normal}
   td.act button{margin:0 8px 0 0;padding:7px 12px}
@@ -112,9 +117,9 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
   .row>div input,.row>div select{width:100%}
   .row>.spacer{display:none}
   .row>button{flex:1 1 auto}
-  input[type=text],input[type=password],select{font-size:16px}   /* below 16px a phone zooms in on focus */
-  .code{height:55vh;font-size:12.5px}
-  .once .mono{font-size:13px}
+  input[type=text],input[type=password],select{font-size:calc(16px*var(--fs,1))}   /* below 16px a phone zooms in on focus */
+  .code{height:55vh;font-size:calc(12.5px*var(--fs,1))}
+  .once .mono{font-size:calc(13px*var(--fs,1))}
 }
 </style>
 </head>
@@ -249,6 +254,19 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
         </div>
       </div>
     </div>
+  </div>
+  <div class="card" id="styleCard">
+    <h2>Choose a style</h2>
+    <p>Text size, spacing and font. A style is chosen apart from the colours, so any theme goes with any style.
+      The picture below shows the one you pick. Nothing changes until you press Use this style.</p>
+    <ul id="styleProblems" style="display:none;margin:0 0 10px;padding-left:20px;color:var(--warn)"></ul>
+    <div class="stylepicks" id="stylePicks" role="listbox" aria-label="Styles"></div>
+    <div class="row mid" style="margin-top:12px">
+      <div style="flex:1 1 240px"><div class="stylename" id="styleName"></div><div class="sub" id="styleSub"></div></div>
+      <button id="styleUse" class="primary">Use this style</button>
+      <button id="styleAll">Make it the default for everyone</button>
+    </div>
+    <div class="msg" id="styleMsg" role="status"></div>
   </div>
   <div class="card" id="themeEditor" hidden>
     <h2 id="teTitle">Colours</h2>
@@ -477,7 +495,7 @@ function themePreview() {
   if (link) link.href = "theme.css?theme=" + name;      // repaint without loading the dashboard again
   else if (!frame.getAttribute("src")) frame.src = "./?preview=" + name;
 }
-$("#themeFrame").onload = () => { themeFrameReady = true; themePreview(); };
+$("#themeFrame").onload = () => { themeFrameReady = true; themePreview(); stylePreview(); };
 $("#roller").onscroll = () => {
   rollPaint();
   clearTimeout(rollAimTimer);
@@ -632,7 +650,68 @@ $("#themeAll").onclick = async () => {
 async function loadThemes() {
   try { themeData = await api("api/themes"); showThemes(false); themeFit(); }
   catch (e) { say("#themeMsg", e.message, "bad"); }
+  try { styleData = await api("api/styles"); showStyles(false); }
+  catch (e) { say("#styleMsg", e.message, "bad"); }
 }
+
+// ---- styles: text size, spacing and font, chosen apart from the colours
+let styleData = null, styleOn = null;                    // styleOn "" is "whatever the default for everyone is"
+const styleSays = s => `Text ${s.text}%, spacing ${s.spacing}%, ${styleData.fonts[s.font] || s.font}.`;
+function showStyles(keep) {
+  const d = styleData, list = [{id: "", name: "The default"}].concat(d.styles);
+  if (!keep || !list.some(s => s.id === styleOn)) styleOn = d.mine || "";
+  const marks = s => (d.can_choose && s.id === (d.mine || "") ? " \u2713" : "");
+  $("#stylePicks").innerHTML = list.map(s =>
+    `<button role="option" data-id="${esc(s.id)}" class="${s.id === styleOn ? "on" : ""}" aria-selected="${s.id === styleOn}">${esc(s.name)}${marks(s)}</button>`).join("");
+  const on = d.styles.find(s => s.id === styleOn), standard = d.styles.find(s => s.id === d.default);
+  $("#styleName").textContent = on ? on.name : "The default";
+  $("#styleSub").textContent = on ? styleSays(on) + (on.id === d.default ? " It is the default for everyone." : "")
+    : standard ? `For everyone it is ${standard.name} now. ${styleSays(standard)}`
+    : "The pages as they come: normal text size and spacing, and the device's own font.";
+  const used = d.mine || "", use = $("#styleUse"), all = $("#styleAll");
+  use.style.display = d.can_choose ? "" : "none";
+  use.disabled = styleOn === used;
+  use.textContent = styleOn === used ? "In use" : "Use this style";
+  const isDefault = styleOn === (d.default || "");
+  all.style.display = me.role === "admin" && !(styleOn === "" && !d.default) ? "" : "none";
+  all.disabled = styleOn !== "" && isDefault;
+  all.textContent = styleOn === "" ? "Remove the default for everyone" : isDefault ? "The default for everyone" : "Make it the default for everyone";
+  const problems = $("#styleProblems");
+  problems.style.display = d.problems.length ? "" : "none";
+  problems.innerHTML = d.problems.map(p => `<li>${esc(p)}</li>`).join("");
+  stylePreview();
+}
+// The picture of the dashboard is repainted in the picked style by pointing its second style sheet at it.
+function stylePreview() {
+  if (styleOn == null) return;
+  let link = null;
+  try { link = themeFrameReady && $("#themeFrame").contentDocument.querySelector('link[href^="style.css"]'); } catch (e) { link = null; }
+  if (link) link.href = "style.css?style=" + encodeURIComponent(styleOn || "default");
+}
+const styleRepaint = () => { document.querySelector('link[href^="style.css"]').href = "style.css?" + Date.now(); };
+$("#stylePicks").onclick = e => {
+  const pick = e.target.closest("button[data-id]");
+  if (pick) { styleOn = pick.dataset.id; say("#styleMsg", "", ""); showStyles(true); }
+};
+$("#styleUse").onclick = async () => {
+  try {
+    await api("api/me/style", "PUT", {style: styleOn});
+    styleRepaint();                                      // this page now
+    styleData = await api("api/styles"); showStyles(true); say("#styleMsg", "Done.", "ok");
+    setTimeout(() => { if (themeData) { themeFit(); rollPaint(); } }, 300);    // the page's own sizes just changed
+  } catch (e) { say("#styleMsg", e.message, "bad"); }
+};
+$("#styleAll").onclick = async () => {
+  const s = styleData.styles.find(x => x.id === styleOn);
+  const ask = styleOn === "" ? "Remove the default style? The login page, and everyone who has not chosen a style, will get the normal text size, spacing and font."
+    : `Make ${s.name} the default style? The login page, and everyone who has not chosen a style of their own, will get it.`;
+  if (!confirm(ask + " This changes settings.style in config.yaml.")) return;
+  try {
+    await api("api/config/style", "PUT", {style: styleOn});
+    styleRepaint();                                      // this page may be one of those it changes
+    styleData = await api("api/styles"); showStyles(true); say("#styleMsg", "Done.", "ok");
+  } catch (e) { say("#styleMsg", e.message, "bad"); }
+};
 $("#themeFind").oninput = () => { if (themeData) showThemes(true); };
 addEventListener("resize", () => { if (themeData) { themeFit(); rollPaint(); } });
 

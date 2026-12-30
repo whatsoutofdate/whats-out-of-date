@@ -1,0 +1,6 @@
+# Dense, a style that comes with What's Out of Date. Smaller text and less room, for a wall display or a big list.
+# To make your own, add a style file under Settings > Configuration with these same lines.
+name: "Dense"
+text: 90       # how big the text is, as a percentage of the normal size (80 to 150)
+spacing: 55    # room around rows, cards and menu entries, as a percentage (50 to 175)
+font: system   # system, readable, serif or mono

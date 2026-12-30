@@ -17,8 +17,8 @@ import yaml
 from .util import slug
 
 # The two folders next to config.yaml that hold more YAML: items/ (more of the `items:` list) and presets/.
-FOLDERS = ("items", "presets", "themes")
-EXTRA_FILE = re.compile(r"^(items|presets|themes)/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
+FOLDERS = ("items", "presets", "themes", "styles")
+EXTRA_FILE = re.compile(r"^(items|presets|themes|styles)/[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ya?ml$")
 SECRET_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 IGNORES_FILE = "ignores.yaml"      # CVE ignores made with the dashboard's Ignore button; WOOD writes this one
 ADVISORY_ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+){1,6}$")   # CVE-2024-1234, GHSA-xxxx-xxxx-xxxx, PYSEC-2024-1
@@ -139,14 +139,22 @@ def set_group_order(text: str, groups: list) -> str:
 
 
 def set_theme(text: str, name) -> str:
-    """Return config.yaml's text with settings.theme set to `name`, or taken out when name is empty.
-    Only that one line is written: every other line, comment and blank line stays as it was."""
+    """Return config.yaml's text with settings.theme set to `name`, or taken out when name is empty."""
+    return set_setting(text, "theme", name)
+
+
+def set_setting(text: str, setting: str, name) -> str:
+    """Return config.yaml's text with settings.<setting> set to `name`, or taken out when name is empty.
+    Only that one line is written: every other line, comment and blank line stays as it was.
+    `setting` is always a word from the code (theme, style), never text from a request."""
+    if setting not in ("theme", "style"):
+        raise ValueError("only settings.theme and settings.style are written this way")
     lines = text.split("\n")
     top = next((n for n, line in enumerate(lines) if re.match(r"settings:\s*(#.*)?$", line)), None)
     if top is None and re.search(r"^settings:\s*\S", text, re.M):
         raise ValueError("`settings:` is written on one line in config.yaml: put its entries on lines of their own first")
     if top is None:                       # no settings section yet: start one at the top of the file
-        return text if not name else "\n".join(["settings:", f"  theme: {_scalar(name)}", ""] + lines)
+        return text if not name else "\n".join(["settings:", f"  {setting}: {_scalar(name)}", ""] + lines)
 
     def is_content(line):
         return bool(line.strip()) and not line.lstrip().startswith("#")
@@ -156,8 +164,8 @@ def set_theme(text: str, name) -> str:
     indent = first[:len(first) - len(first.lstrip())] if first is not None else "  "
     if "\t" in indent:
         raise ValueError("config.yaml is indented with tabs under `settings:`")
-    key = next((n for n in range(top + 1, end) if re.match(re.escape(indent) + r"theme:", lines[n])), None)
-    new = [f"{indent}theme: {_scalar(name)}"] if name else []
+    key = next((n for n in range(top + 1, end) if re.match(re.escape(indent) + setting + r":", lines[n])), None)
+    new = [f"{indent}{setting}: {_scalar(name)}"] if name else []
     if key is None:
         return "\n".join(lines[:top + 1] + new + lines[top + 1:])
     return "\n".join(lines[:key] + new + lines[key + 1:])
@@ -337,7 +345,7 @@ class Files:
             return os.path.join(self.folder, *name.split("/"))
         if name == IGNORES_FILE:
             return os.path.join(self.folder, IGNORES_FILE)
-        raise ValueError(f"only {self.main}, items/<name>.yaml, presets/<name>.yaml and themes/<name>.yaml can be edited here")
+        raise ValueError(f"only {self.main}, items/<name>.yaml, presets/<name>.yaml, themes/<name>.yaml and styles/<name>.yaml can be edited here")
 
     def names(self) -> list:
         found = []

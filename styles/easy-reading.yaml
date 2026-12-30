@@ -1,0 +1,6 @@
+# Easy reading, a style that comes with What's Out of Date. Bigger text, more room and wide, open letters.
+# To make your own, add a style file under Settings > Configuration with these same lines.
+name: "Easy reading"
+text: 115      # how big the text is, as a percentage of the normal size (80 to 150)
+spacing: 125   # room around rows, cards and menu entries, as a percentage (50 to 175)
+font: readable # system, readable, serif or mono

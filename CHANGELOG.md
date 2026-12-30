@@ -3,6 +3,13 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
+## Unreleased
+
+- **Styles**: text size, spacing and font can be changed, apart from the colours. Nine styles come with
+  What's Out of Date, from Dense to Extra large text. Each signed-in user picks one under **Theme** in
+  the menu, an admin can make one the default for everyone (`settings.style`), and your own go in
+  `config/styles/`. With no style chosen the pages look exactly as before.
+
 ## 0.5.1
 
 - **Blue Iris**: the day the maintenance plan ends is shown, and when Blue Iris itself names a newer

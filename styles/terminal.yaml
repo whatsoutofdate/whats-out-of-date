@@ -1,0 +1,6 @@
+# Terminal, a style that comes with What's Out of Date. Every letter the same width, and compact.
+# To make your own, add a style file under Settings > Configuration with these same lines.
+name: "Terminal"
+text: 95       # how big the text is, as a percentage of the normal size (80 to 150)
+spacing: 75    # room around rows, cards and menu entries, as a percentage (50 to 175)
+font: mono     # system, readable, serif or mono

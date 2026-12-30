@@ -14,17 +14,17 @@
 
   const css = document.createElement("style");
   css.textContent = `
-body{padding-left:216px}
-#menu{position:fixed;top:0;left:0;bottom:0;width:216px;z-index:20;display:flex;flex-direction:column;gap:2px;overflow-y:auto;
+body{padding-left:max(216px,calc(216px*var(--fs,1)))}
+#menu{position:fixed;top:0;left:0;bottom:0;width:max(216px,calc(216px*var(--fs,1)));z-index:20;display:flex;flex-direction:column;gap:2px;overflow-y:auto;
   background:var(--panel);border-right:1px solid var(--line);padding:16px 10px 12px}
-#menu .brand{font-size:16px;font-weight:700;letter-spacing:-.01em;padding:0 10px 14px;color:var(--text);text-decoration:none}
+#menu .brand{font-size:calc(16px*var(--fs,1));font-weight:700;letter-spacing:-.01em;padding:0 10px 14px;color:var(--text);text-decoration:none}
 #menu details{margin-bottom:4px}
-#menu summary{list-style:none;cursor:pointer;padding:7px 10px;border-radius:8px;font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
+#menu summary{list-style:none;cursor:pointer;padding:calc(7px*var(--pad,1)) 10px;border-radius:8px;font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
 #menu summary::-webkit-details-marker{display:none}
 #menu summary::after{content:"";margin-left:auto;width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 #menu details[open]>summary::after{transform:rotate(45deg)}
 #menu summary:hover,#menu a:hover{background:var(--chip)}
-#menu details a{display:block;padding:6px 10px 6px 22px;border-radius:8px;color:var(--text);text-decoration:none}
+#menu details a{display:block;padding:calc(6px*var(--pad,1)) 10px calc(6px*var(--pad,1)) 22px;border-radius:8px;color:var(--text);text-decoration:none}
 #menu a[aria-current]{background:var(--accent);color:var(--bg)}
 #menu .grow{flex:1;min-height:12px}
 #menu .checknow{width:100%;margin:6px 0 10px}
@@ -34,13 +34,13 @@ body.viewer #menu .adminonly{display:none}
 @media (max-width:860px){
   body{padding-left:0}
   #menuBar{display:flex;position:sticky;top:0;z-index:15;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-  #menuBar b{flex:1;font-size:15px}
+  #menuBar b{flex:1;font-size:calc(15px*var(--fs,1))}
   #menuBar button{padding:6px 12px}
   #menu{transform:translateX(-100%);transition:transform .18s ease;width:min(280px,84vw);box-shadow:none}
   body.menu-open #menu{transform:none}
   body.menu-open #menuShade{display:block;position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.45)}
-  #menu details a{padding-top:9px;padding-bottom:9px}
-  #menu summary{padding-top:9px;padding-bottom:9px}
+  #menu details a{padding-top:calc(9px*var(--pad,1));padding-bottom:calc(9px*var(--pad,1))}
+  #menu summary{padding-top:calc(9px*var(--pad,1));padding-bottom:calc(9px*var(--pad,1))}
 }
 @media (prefers-reduced-motion:reduce){#menu{transition:none}}`;
   document.head.appendChild(css);

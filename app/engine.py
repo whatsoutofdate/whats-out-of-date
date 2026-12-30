@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import configfiles, notify, sources, sshkeys, themes, transport, validate, vuln
+from . import configfiles, notify, sources, sshkeys, styles, themes, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -53,6 +53,11 @@ class Engine:
             known, _ = themes.load(folder)
             if not themes.find(wanted, known):
                 raise ValueError(f"settings.theme: there is no theme {wanted!r}{themes.suggest(wanted, known)}")
+        wanted = (raw.get("settings") or {}).get("style")
+        if wanted:
+            known, _ = styles.load(folder)
+            if not styles.find(wanted, known):
+                raise ValueError(f"settings.style: there is no style {wanted!r}{styles.suggest(wanted, known)}")
         # items/*.yaml holds more of the `items:` list, for splitting a long config. They come after
         # config.yaml's own items, in file name order.
         listed = (raw.get("items") or []) + env_subst(configfiles.load_item_files(os.path.join(folder, "items")), secrets)
@@ -229,6 +234,10 @@ class Engine:
         """({id: theme}, what is wrong with any theme file that cannot be used)."""
         return themes.load(os.path.dirname(os.path.abspath(self.config_path)))
 
+    def styles(self) -> tuple:
+        """({id: style}, what is wrong with any style file that cannot be used)."""
+        return styles.load(os.path.dirname(os.path.abspath(self.config_path)))
+
     def config_hints(self) -> list:
         """Things in the configuration that still load but no longer do what they were written for."""
         out = []
@@ -247,6 +256,7 @@ class Engine:
         except ValueError:
             pass
         out += self.themes()[1]
+        out += self.styles()[1]
         try:
             names, per_group = validate.group_order(self.settings.get("groups"))
         except ValueError:

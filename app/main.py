@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from . import auth as authmod
-from . import configfiles, notify, sources, sshkeys, themes, validate, vuln
+from . import configfiles, notify, sources, sshkeys, styles, themes, validate, vuln
 from .auth import Auth
 from .engine import Engine, short
 from .util import env_names
@@ -27,7 +27,7 @@ HERE = os.path.dirname(__file__)
 engine = Engine(os.environ.get("WOOD_CONFIG", "/config/config.yaml"), os.environ.get("WOOD_DATA", "/data"))
 auth = Auth(engine.data_dir, os.environ.get("WOOD_AUTH", ""))  # see auth.py: generated password unless WOOD_AUTH says otherwise
 files = configfiles.Files(engine.config_path, engine.data_dir)
-OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login", "/theme.css"}
+OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login", "/theme.css", "/style.css"}
 # Read-only status for a Homer card or a Home Assistant sensor. They name every tracked item, so they
 # need a login or an API key too, unless WOOD_PUBLIC_STATUS=true.
 STATUS_PATHS = {"/api/containers", "/api/v1/checks/", "/api/summary"}
@@ -37,7 +37,7 @@ if PUBLIC_STATUS:
 PAGES = {"/", "/settings"}
 # What a viewer may do besides read: start checks, sign out, change their own password, order and theme.
 # A viewer may also save a theme, but the route lets them save only the one that is their own.
-VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order|me/theme|themes/[^/]+)$")
+VIEWER_MAY = re.compile(r"^/api/(check|items/[^/]+/check|logout|me/password|me/order|me/theme|me/style|themes/[^/]+)$")
 ADMIN_ONLY_READS = ("/api/users", "/api/keys", "/api/config", "/api/secrets")
 
 
@@ -157,6 +157,24 @@ def theme_sheet(request: Request, theme: str = ""):
     return Response(themes.css(theme, known), media_type="text/css", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/style.css")
+def style_sheet(request: Request, style: str = ""):
+    """Text size, spacing and font: the second sheet every page loads, beside the colours. It works the
+    same way as /theme.css: a signed-in user gets the style they chose, everyone else the default one,
+    and ?style=<file name> (or ?style=default) is for the preview in the chooser."""
+    who, asked = None, style.strip().lower()
+    authorization, cookie = request.headers.get("authorization", ""), request.cookies.get(authmod.COOKIE, "")
+    if not auth.off and (cookie or authorization.lower().startswith("basic ")):
+        who = auth.identify(authorization, "", cookie, _client(request))[1]
+    style, known = _style_for(who)
+    if asked and (auth.off or who):
+        if asked == "default":
+            style = styles.find(engine.settings.get("style"), known)
+        elif asked in known:
+            style = known[asked]
+    return Response(styles.css(style), media_type="text/css", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/login")
 def login_page():
     return _page("login.html")
@@ -226,6 +244,49 @@ def _theme_for(who) -> tuple:
     known, _ = engine.themes()
     mine = configfiles.load_view(engine.data_dir, who.name).get("theme") if _has_view(who) else None
     return themes.find(mine, known) or themes.find(engine.settings.get("theme"), known), known
+
+
+def _style_for(who) -> tuple:
+    """(the style this person sees, every style): their own choice, else the default in config.yaml."""
+    known, _ = engine.styles()
+    mine = configfiles.load_view(engine.data_dir, who.name).get("style") if _has_view(who) else None
+    return styles.find(mine, known) or styles.find(engine.settings.get("style"), known), known
+
+
+@app.get("/api/styles")
+def list_styles(request: Request):
+    who = request.state.who
+    known, problems = engine.styles()
+    out = [{"id": s["id"], "name": s["name"], "source": s["source"], "text": s["text"], "spacing": s["spacing"], "font": s["font"]}
+           for s in known.values()]
+    # the ones that come with WOOD first, the plain one at the top, then smallest and tightest first
+    out.sort(key=lambda s: (s["source"] != "builtin", s["id"] != styles.DEFAULT, s["text"], s["spacing"], s["name"].casefold()))
+    mine = styles.find(_view(request).get("style"), known)
+    default = styles.find(engine.settings.get("style"), known)
+    return {"styles": out, "mine": mine["id"] if mine else "", "default": default["id"] if default else "",
+            "can_choose": _has_view(who), "problems": problems if who.admin else [],
+            "fonts": {key: what for key, (what, _) in styles.FONTS.items()}}
+
+
+class StyleChoice(BaseModel):
+    style: str = ""
+
+
+@app.put("/api/me/style")
+def my_style(body: StyleChoice, request: Request):
+    """The signed-in user's own style. An empty name goes back to the default."""
+    who = request.state.who
+    if not _has_view(who):
+        raise HTTPException(400, "Only a signed-in user can choose a style of their own. The default for everyone is "
+                                 "settings.style in config.yaml.")
+    known, _ = engine.styles()
+    chosen = styles.find(body.style, known)
+    if body.style.strip() and not chosen:
+        raise HTTPException(400, f"There is no style {body.style!r}.")
+    view = _view(request)
+    view["style"] = chosen["id"] if chosen else None
+    configfiles.save_view(engine.data_dir, who.name, view)
+    return {"ok": True, "style": chosen["id"] if chosen else ""}
 
 
 def _family(theme: dict) -> tuple:
@@ -520,6 +581,10 @@ def _problem(name: str, text) -> str:
             wrong = themes.problem(text)
             if wrong:
                 return wrong
+        if name.startswith(styles.FOLDER + "/") and text is not None:
+            wrong = styles.problem(text)
+            if wrong:
+                return wrong
         return engine.problem_with(candidate)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -708,6 +773,46 @@ def config_order(body: Order):
     return {"ok": True, "error": engine.config_error}
 
 
+def _default_text(setting: str, name: str) -> str:
+    """config.yaml's text with settings.<setting> set to this name, after checking that nothing else in
+    the file changed. `setting` is a word from the code: theme or style."""
+    try:
+        old = files.read(files.main)
+        text = configfiles.set_setting(old, setting, name)
+        before, after = yaml.safe_load(old) or {}, yaml.safe_load(text) or {}
+        before_settings, after_settings = dict(before.get("settings") or {}), dict(after.get("settings") or {})
+        before_settings.pop(setting, None)
+        wanted = after_settings.pop(setting, None)
+        rest = lambda doc: {k: v for k, v in doc.items() if k != "settings"}   # noqa: E731
+        if before_settings != after_settings or rest(before) != rest(after) or (wanted or "") != name:
+            raise ValueError(f"the {setting} could not be written without changing something else in config.yaml: set `settings.{setting}` by hand")
+    except yaml.YAMLError as e:
+        raise HTTPException(400, f"config.yaml could not be read: {e}")
+    except ValueError as e:
+        raise _bad(e)
+    return text
+
+
+@app.put("/api/config/style")
+def config_style(body: StyleChoice):
+    """Set the default style for everyone, the login page included, as settings.style in config.yaml.
+    An empty name takes the setting out. Admins only."""
+    known, _ = engine.styles()
+    chosen = styles.find(body.style, known)
+    if body.style.strip() and not chosen:
+        raise HTTPException(400, "There is no such style.")
+    text = _default_text("style", chosen["name"] if chosen else "")
+    problem = _problem(files.main, text)
+    if problem:
+        raise HTTPException(422, problem)
+    try:
+        files.write(files.main, text)
+    except ValueError as e:
+        raise _bad(e)
+    engine.load_config()
+    return {"ok": True, "style": chosen["id"] if chosen else "", "error": engine.config_error}
+
+
 @app.put("/api/config/theme")
 def config_theme(body: ThemeChoice):
     """Set the default theme for everyone, the login page included, as settings.theme in config.yaml.
@@ -717,20 +822,7 @@ def config_theme(body: ThemeChoice):
     if body.theme.strip() and not chosen:
         raise HTTPException(400, "There is no such theme.")
     name = chosen["name"] if chosen else ""
-    try:
-        old = files.read(files.main)
-        text = configfiles.set_theme(old, name)
-        before, after = yaml.safe_load(old) or {}, yaml.safe_load(text) or {}
-        before_settings, after_settings = dict(before.get("settings") or {}), dict(after.get("settings") or {})
-        before_settings.pop("theme", None)
-        wanted = after_settings.pop("theme", None)
-        rest = lambda doc: {k: v for k, v in doc.items() if k != "settings"}   # noqa: E731
-        if before_settings != after_settings or rest(before) != rest(after) or (wanted or "") != name:
-            raise ValueError("the theme could not be written without changing something else in config.yaml: set `settings.theme` by hand")
-    except yaml.YAMLError as e:
-        raise HTTPException(400, f"config.yaml could not be read: {e}")
-    except ValueError as e:
-        raise _bad(e)
+    text = _default_text("theme", name)
     problem = _problem(files.main, text)
     if problem:
         raise HTTPException(422, problem)
