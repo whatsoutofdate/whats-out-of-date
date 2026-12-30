@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS cves (
   epss REAL, fixed_in_latest INTEGER, first_seen TEXT,
   PRIMARY KEY (item_id, cve_id)
 );
+CREATE TABLE IF NOT EXISTS distro_cves (
+  item_id TEXT, cve_id TEXT, state TEXT, fix_version TEXT DEFAULT '', fix_origin TEXT DEFAULT '',
+  priority TEXT DEFAULT '', severity TEXT DEFAULT '', score REAL, summary TEXT DEFAULT '', published TEXT DEFAULT '',
+  url TEXT DEFAULT '', first_seen TEXT,
+  PRIMARY KEY (item_id, cve_id)
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE, kind TEXT, item_id TEXT, title TEXT,
   detail TEXT, severity TEXT DEFAULT '', kev INTEGER DEFAULT 0, created_at TEXT, digested INTEGER DEFAULT 0
@@ -42,7 +48,10 @@ class DB:
             c.executescript(SCHEMA)
             # added after the first release; `support` is "", supported, maintenance or eol;
             # `app_notes` is lines of text the app itself reported when it was read
-            for column in ("parent", "component", "label", "support", "support_until", "support_note", "app_notes"):
+            # the distro_ columns: what the distribution says about the package a component came from.
+            # distro_source is its name ("Ubuntu 26.04") and is empty when there is no such list.
+            for column in ("parent", "component", "label", "support", "support_until", "support_note", "app_notes",
+                           "distro_source", "distro_package", "distro_candidate", "distro_checked_at", "distro_note"):
                 try:
                     c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT DEFAULT ''")
                 except sqlite3.OperationalError:

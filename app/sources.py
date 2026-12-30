@@ -1,5 +1,6 @@
 """Where versions come from: installed (detect) and upstream (latest)."""
 import hashlib
+import json
 import os
 import re
 import threading
@@ -755,6 +756,127 @@ def distro_support(origin: dict, ctx: Ctx):
     if info.get("support") not in ("supported", "maintenance"):
         return None
     return {"until": info.get("support_until", ""), "label": found["label"], "version": found["version"]}
+
+
+# ---------------------------------------------------------------- what a distribution says about its own packages
+# A distribution repairs its packages without changing the upstream version number, so a list matched on
+# that number holds CVEs the package no longer has. Where the distribution publishes which CVEs are
+# still open in a package, that is read too. Ubuntu is the first; another distribution is another
+# reader in DISTRO_READERS that returns the same shape.
+DISTRO_PACKED_LIMIT = 48 * 1024 * 1024      # the packed answer, as sent
+DISTRO_UNPACKED_LIMIT = 256 * 1024 * 1024   # and unpacked: an answer that grows past this is refused
+DISTRO_STATES = ("open", "fix", "paid", "unknown")
+PACKAGE_VERSION = re.compile(r"[A-Za-z0-9.+~:-]{1,80}")
+
+
+class NoDistroData(ValueError):
+    """The host answered, and there is nothing to use: a reason to say so, never a count of zero."""
+
+
+def _unpack(text: str):
+    """The DATA line of the distro-cves probe: JSON, packed with gzip and then base64."""
+    import base64
+    import binascii
+    import zlib
+
+    if len(text) > DISTRO_PACKED_LIMIT:
+        raise ValueError("the list the host sent is larger than expected")
+    try:
+        raw = base64.b64decode(text, validate=True)
+        unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        data = unpacker.decompress(raw, DISTRO_UNPACKED_LIMIT)
+        if unpacker.unconsumed_tail:
+            raise ValueError("the list the host sent is larger than expected")
+        return json.loads(data)
+    except (binascii.Error, zlib.error, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("the list the host sent could not be read") from None
+
+
+def _ubuntu_cves(data, package: str) -> list:
+    """What `pro api u.pro.security.cves.v1` says about one package. A package it leaves out has
+    nothing open, which is only true of an answer that says it succeeded."""
+    if not isinstance(data, dict) or data.get("result") != "success" or data.get("errors"):
+        raise ValueError("Ubuntu's security scan did not succeed")
+    attrs = (data.get("data") or {}).get("attributes") or {}
+    packages, details = attrs.get("packages"), attrs.get("cves") or {}
+    if not isinstance(packages, dict):
+        raise ValueError("Ubuntu's security scan has no package list")
+    out = []
+    for c in (packages.get(package) or {}).get("cves") or []:
+        name = str(c.get("name") or "").upper()
+        if not re.fullmatch(r"CVE-\d{4}-\d{4,}", name):
+            continue
+        status, origin = c.get("fix_status"), str(c.get("fix_origin") or "")
+        state = ("open" if status == "vulnerable" else "paid" if status == "fixed" and origin.startswith("esm") else
+                 "fix" if status == "fixed" else "unknown")   # "unknown": Ubuntu has not said, which is not "fixed"
+        d = details.get(c.get("name")) or {}
+        score = d.get("cvss_score")
+        out.append({"cve_id": name, "state": state, "fix_version": str(c.get("fix_version") or "")[:80],
+                    "fix_origin": origin[:40], "priority": str(d.get("priority") or "")[:20],
+                    "severity": str(d.get("cvss_severity") or "").upper()[:12],
+                    "score": score if isinstance(score, (int, float)) else None,
+                    "summary": str(d.get("description") or "")[:600], "published": str(d.get("published_at") or "")[:10],
+                    "url": f"https://ubuntu.com/security/{name}"})
+    return out
+
+
+# scan name the probe reports -> (the distribution's os-release ID, the archive its packages name, the reader)
+DISTRO_READERS = {"ubuntu-pro": ("ubuntu", "Ubuntu", _ubuntu_cves)}
+
+
+def distro_answer(text: str) -> dict:
+    """Read the answer of the distro-cves probe (see transport.DISTRO_SCRIPT). Raises ValueError when
+    it is not one, which is what a host with an older probe script gives."""
+    fields, packages = {}, {}
+    for line in text.replace("\r", "").split("\n"):
+        key, eq, value = line.partition("=")
+        if not eq or not re.fullmatch(r"[A-Z_]+", key):
+            continue
+        if key == "PKG":
+            parts = value.split("|")
+            if len(parts) == 5:
+                packages[parts[0]] = dict(zip(("package", "version", "origin", "candidate"), (x.strip() for x in parts[1:])))
+        else:
+            fields[key] = value.strip().strip("\"'")
+    if "SCAN" not in fields:
+        raise ValueError(text.strip()[:120] or "no output")
+    return {"os_id": fields.get("OS_ID", ""), "os_version": fields.get("OS_VERSION_ID", ""), "scan": fields["SCAN"],
+            "packages": packages, "data": fields.get("DATA", ""), "unpacked": None}
+
+
+def distro_cves(spec: dict, ctx: Ctx) -> dict:
+    """What the distribution says about the package one component came from. Asks the host once per run,
+    whatever number of its components want to know. Returns {'source', 'package', 'version', 'candidate',
+    'cves'}; raises NoDistroData when this component has no such list (it is not from a package, or not
+    from the distribution's own archive, or this distribution has none), and anything else when the
+    question failed."""
+    key = ("distro", spec["host"], spec["command"])
+    if key not in ctx.cache:
+        try:
+            ctx.cache[key] = distro_answer(ctx.ssh.run(spec["host"], spec["command"], timeout=120))
+        except Exception as e:
+            ctx.cache[key] = e
+    answer = ctx.cache[key]
+    if isinstance(answer, Exception):
+        raise answer
+    pkg = answer["packages"].get(spec["binary"]) or {}
+    name, version = pkg.get("package", "").split(":")[0], pkg.get("version", "")
+    if not name or not re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,80}", name) or not PACKAGE_VERSION.fullmatch(version):
+        raise NoDistroData("not installed from a package")
+    if answer["scan"] not in DISTRO_READERS:
+        if answer["scan"] == "no-pro" and pkg.get("origin") == "Ubuntu":
+            raise ValueError("this host has no `pro` command (the ubuntu-pro-client package), so Ubuntu's own list of open CVEs was not read")
+        raise NoDistroData("this distribution has no list WOOD can read yet")
+    os_id, archive, reader = DISTRO_READERS[answer["scan"]]
+    if answer["os_id"] != os_id or pkg.get("origin") != archive:
+        raise NoDistroData(f"the package is not from {archive}'s own archive")
+    if answer["unpacked"] is None:
+        answer["unpacked"] = _unpack(answer["data"])
+    release = answer["os_version"] if re.fullmatch(r"[0-9.]{1,10}", answer["os_version"]) else ""
+    candidate = pkg.get("candidate", "")
+    return {"source": f"{archive} {release}".strip(), "package": name, "version": version,
+            "candidate": candidate if PACKAGE_VERSION.fullmatch(candidate) else "",
+            "cves": reader(answer["unpacked"], name)}
 
 
 def registry_digest(image: str) -> str:

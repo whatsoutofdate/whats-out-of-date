@@ -146,7 +146,7 @@ On Proxmox nodes What's Out of Date does not get a shell. `host-scripts/` holds 
 - `/usr/local/sbin/wood-probe` (root-owned): a fixed list of read-only probes (`pve-version`,
   `pve-candidate`, `pihole-version <ctid>`, `pihole-docker-version <ctid> <container>`, `frigate-version <ctid>`,
   `docker-image <ctid> <container>`, `component <ctid> <container|-> <name>`, `origin <ctid> <container|-> <name>`,
-  `build-version <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
+  `distro-cves <ctid>`, `build-version <name>`). It reaches into LXCs with `pct exec`, so nothing is installed inside them.
 - `/usr/local/bin/wood-gate`: the forced command on the SSH key. It accepts only
   `wood-probe` plus up to four plain words and refuses everything else.
 
@@ -201,7 +201,7 @@ ssh:
     192.168.0.20: {probe: true}
 ```
 
-The probes are `os`, `docker-image <container>`, `component <container|-> <name>`, `origin <container|-> <name>` and
+The probes are `os`, `docker-image <container>`, `component <container|-> <name>`, `origin <container|-> <name>`, `distro-cves` and
 `build-version <name>` (see [Software built from source](#software-built-from-source)), with the same fixed list
 of components as on a Proxmox node. Items on that host need no other change: `preset: docker` and `components:`
 pick the probe automatically.
@@ -641,11 +641,32 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
 - **Packages from a Linux distribution look worse than they are.** Ubuntu, Debian and others fix security
   bugs in the Python, OpenSSL, nginx or PHP they package without changing the upstream version number. A host
   tool can therefore show as several patch releases behind, with CVEs listed against it, when the distribution
-  has already fixed them. For those, trust the distribution's own updates (`apt list --upgradable`) over this
+  has already fixed them. On Ubuntu, WOOD asks the distribution itself (see the next point). Elsewhere, trust
+  the distribution's own updates (`apt list --upgradable`) over this
   column, and set `{name: python, cve: false}` on the component to stop the false alarms. The end-of-life date
   is still worth watching: it is the upstream project's, and the distribution's support for its own package
   ends with the OS release. Tools inside official container images (`python:3.13`, `node:22`) are upstream
   builds, so their versions and CVEs can be taken at face value.
+- **"Affects this computer": what Ubuntu says about its own package.** For OpenSSL, Python, nginx, PHP,
+  Node.js and Java installed on an Ubuntu host (or in an Ubuntu LXC) from Ubuntu's own archive, WOOD also
+  asks the host which CVEs Ubuntu still counts as open in that package. The item's panel then shows two
+  lists. **Affects this computer** holds the ones Ubuntu lists, most serious first, each saying whether a
+  fix is waiting to be installed, needs Ubuntu Pro, or has not been released. **Does not affect this
+  computer, according to Ubuntu** holds the rest of what was matched on the version number; it is closed
+  until you open it and nothing is ever left out of it. Ubuntu's own priority is shown beside the usual
+  score, and the two can differ. The dashboard row keeps its count and adds "N affect this computer".
+  - It needs the `pro` command (the `ubuntu-pro-client` package, installed by default). No Ubuntu Pro
+    subscription and no root are needed. The host packs the list and WOOD reads it; it is asked once per
+    host per check, at most as often as `cve_interval_hours`.
+  - A program you built yourself, or installed from another repository, gets one list as before: Ubuntu
+    says nothing about it. So do programs inside Docker containers, and hosts of other distributions.
+  - If the question fails, the panel says so and shows the version-matched list alone. A failed question
+    is never shown as "nothing open".
+  - **Update the host scripts for this.** On hosts that use the locked-down probe, it is a new question,
+    `distro-cves`. Until the scripts on a host are updated, its panel says the probe script is older than
+    this check.
+  - Status, "latest version", alerts and what counts as needing attention do not use this yet: they still
+    go by the version-matched list.
 - A CVE can match the version and still not apply, because NVD matches on product and version only. For
   example, the app's own Python component ships with CVE-2026-3087 ignored (at the time of writing): it
   affects Python on Windows only, and the container runs Linux. Dismiss a case like this with the Ignore

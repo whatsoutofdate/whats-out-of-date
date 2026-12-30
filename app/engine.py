@@ -165,6 +165,9 @@ class Engine:
             if key in transport.ORIGIN_BINARIES:   # a distro may keep this one patched after upstream stops
                 child["origin"] = {"host": parent["host"], "command": transport.origin_command(
                     key, parent["host"], parent.get("ctid"), container, parent.get("docker"), ssh_cfg)}
+            if key in transport.DISTRO_BINARIES and not container:   # a package of the host's own distribution, perhaps
+                child["distro"] = {"host": parent["host"], "binary": transport.DISTRO_BINARIES[key],
+                                   "command": transport.distro_command(parent["host"], parent.get("ctid"), ssh_cfg)}
             if cat.get("eol"):
                 child["latest"] = {"type": "endoflife", "product": cat["eol"]}
             elif cat.get("github"):
@@ -300,6 +303,9 @@ class Engine:
             # holds now, so the version, what it was compared with and its CVEs are all cleared. It is
             # not written to the version history: "not installed" is not a version.
             self.db.x("DELETE FROM cves WHERE item_id=?", (iid,))
+            self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
+            self.db.update_item(iid, distro_source="", distro_package="", distro_candidate="", distro_checked_at="",
+                                distro_note="")
             self.db.update_item(iid, checked_at=now_iso(), detect_error=str(e)[:300], latest_error="", current="",
                                 latest="", latest_date="", latest_url="", status="unknown", level="",
                                 eol_date="", eol=0, cycle="", support="", support_until="", support_note="",
@@ -421,6 +427,46 @@ class Engine:
                 except Exception as e:
                     log.warning("reload of %s failed: %s", spec["device_of"], short(e))
         self._check_cves(item, row, current, mode, status, upd.get("latest", ""), kev_feed, bucket, force_cve)
+        self._check_distro(item, row, current, mode, "changed_at" in upd, ctx, force_cve)
+
+    def _check_distro(self, item, row, current, mode, changed, ctx, force):
+        """What the distribution says about the package this component came from: which CVEs it still
+        counts as open. Kept beside the list matched on the version number, never in place of it. A
+        question that fails clears what was known and says why: a failed scan is never a count of zero."""
+        iid, spec = item["id"], item.get("distro")
+        nothing = {"distro_source": "", "distro_package": "", "distro_candidate": "", "distro_checked_at": "",
+                   "distro_note": ""}
+        if not spec or not current or mode != "version":
+            if row.get("distro_source") or row.get("distro_note"):
+                self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
+                self.db.update_item(iid, **nothing)
+            return
+        max_age = float(self.settings.get("cve_interval_hours", 24)) * 3600
+        fresh = time.time() - _epoch(row.get("distro_checked_at") or "") < max_age
+        if not force and not changed and fresh and not row.get("distro_note"):
+            return
+        try:
+            found = sources.distro_cves(spec, ctx)
+        except sources.NoDistroData:
+            # not this distribution's package: there is no second list, and nothing to say about it
+            self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
+            self.db.update_item(iid, **{**nothing, "distro_checked_at": now_iso()})
+            return
+        except Exception as e:
+            log.info("distro-cves probe for %s gave no answer: %s", iid, short(e))
+            self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
+            self.db.update_item(iid, **{**nothing, "distro_note": short(e)[:300]})
+            return
+        known = {r["cve_id"]: r["first_seen"] for r in self.db.q("SELECT cve_id, first_seen FROM distro_cves WHERE item_id=?", (iid,))}
+        with self.db.conn() as c:
+            c.execute("DELETE FROM distro_cves WHERE item_id=?", (iid,))
+            for f in found["cves"]:
+                c.execute("INSERT OR REPLACE INTO distro_cves(item_id,cve_id,state,fix_version,fix_origin,priority,severity,"
+                          "score,summary,published,url,first_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (iid, f["cve_id"], f["state"], f["fix_version"], f["fix_origin"], f["priority"], f["severity"],
+                           f["score"], f["summary"], f["published"], f["url"], known.get(f["cve_id"], now_iso())))
+        self.db.update_item(iid, distro_source=found["source"], distro_package=f"{found['package']} {found['version']}",
+                            distro_candidate=found["candidate"], distro_checked_at=now_iso(), distro_note="")
 
     def _distro_support(self, item, row, info, changed, ctx):
         """Upstream has ended this component's branch. If the installed package comes from a distro
@@ -777,6 +823,10 @@ class Engine:
             d["critical"] += c["severity"] == "CRITICAL"
             d["high"] += c["severity"] == "HIGH"
             d["fixable"] += c["fixed_in_latest"] == 1
+        affects = {}
+        for c in self.db.q("SELECT item_id, cve_id FROM distro_cves"):
+            if c["cve_id"].upper() not in skip.setdefault(c["item_id"], self.ignored(c["item_id"])):
+                affects[c["item_id"]] = affects.get(c["item_id"], 0) + 1
         last = {h["item_id"]: h for h in self.db.q(
             "SELECT h.* FROM history h JOIN (SELECT item_id, MAX(id) m FROM history GROUP BY item_id) x ON h.id=x.m")}
         on_old = self.old_key_items()
@@ -784,6 +834,8 @@ class Engine:
             r["cve"] = counts.get(r["id"], dict(zero))
             r["stale_ignores"] = self.stale_ignores(r, present.get(r["id"], ()))
             r["cve"]["stale"] = len(r["stale_ignores"])
+            # with a list from the distribution: how many CVEs it still counts as open in its package
+            r["cve"]["affects"] = affects.get(r["id"], 0) if r.get("distro_source") else None
             h = last.get(r["id"]) or {}
             r["installed_release_date"] = h.get("release_date", "")
             r["installed_seen"] = "" if h.get("baseline") else h.get("seen_at", "")
@@ -803,6 +855,24 @@ class Engine:
             c["ignored"] = c["cve_id"].upper() in skip
             c["ignore_reason"] = skip.get(c["cve_id"].upper(), "")
             c["ignore_shipped"] = c["ignored"] and source.get(c["cve_id"].upper()) == "shipped"
+        if row.get("distro_source"):
+            # Each CVE says what the distribution says of it: "open", "fix" (an update is waiting), "paid"
+            # (the fix needs a subscription), "unknown" (it has not said), or "" when the distribution does
+            # not list it as open. One the distribution lists and the version match missed is added.
+            said = {d["cve_id"].upper(): d for d in self.db.q("SELECT * FROM distro_cves WHERE item_id=?", (item_id,))}
+            for c in cves:
+                d = said.pop(c["cve_id"].upper(), None)
+                c.update(distro_state=d["state"] if d else "", distro_priority=d["priority"] if d else "",
+                         distro_fix=d["fix_version"] if d else "")
+            for d in said.values():
+                up = d["cve_id"].upper()
+                cves.append({"item_id": item_id, "cve_id": d["cve_id"], "version": row["current"], "severity": d["severity"],
+                             "score": d["score"], "summary": d["summary"], "published": d["published"], "url": d["url"],
+                             "source": row["distro_source"], "kev": 0, "kev_date": "", "ransomware": 0, "epss": None,
+                             "fixed_in_latest": None, "first_seen": d["first_seen"], "distro_state": d["state"],
+                             "distro_priority": d["priority"], "distro_fix": d["fix_version"], "distro_only": True,
+                             "ignored": up in skip, "ignore_reason": skip.get(up, ""),
+                             "ignore_shipped": up in skip and source.get(up) == "shipped"})
         row["cves"] = sorted(cves, key=lambda c: (c["ignored"], -c["kev"], -vuln.SEV_ORDER.get(c["severity"], 0),
                                                   -(c["score"] or 0)))
         row["releases"] = self.db.q("SELECT * FROM releases WHERE item_id=? ORDER BY first_seen DESC LIMIT 20", (item_id,))

@@ -10,7 +10,8 @@ Three ways, chosen from the item and the SSH settings for its host:
               through `docker exec` when the item names a container.
 
 The probe scripts hold the same fixed command list as COMMANDS below, so all three give the same output.
-The same goes for the `origin` probe (ORIGIN_SCRIPT), which says which package a component came from.
+The same goes for the `origin` probe (ORIGIN_SCRIPT), which says which package a component came from,
+and the `distro-cves` probe (DISTRO_SCRIPT), which asks the distribution about its own packages.
 """
 import re
 
@@ -44,6 +45,37 @@ info=
 if [ -n "$info" ]; then echo PACKAGED=yes; echo "$info"; else echo PACKAGED=no; fi
 echo "BINARY=$p"
 sed -n -e "s/^ID=/OS_ID=/p" -e "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
+exit 0"""
+# Components a distribution may ship as its own package, and the binary that stands for each. For these
+# the host is asked what its distribution says about that package: see DISTRO_SCRIPT.
+DISTRO_BINARIES = {"openssl": "openssl", "python": "python3", "nginx": "nginx", "php": "php", "node": "node",
+                   "java": "java"}
+# What the distro-cves probe runs, with no arguments at all: for each binary above, the package that
+# owns it, its version, the archive it came from and the newest version that archive offers; then,
+# where the distribution has a command that lists the CVEs still open in its own packages, that list.
+# The list is large, so it is sent packed (gzip, then base64 on one line) and read by WOOD, not on the
+# host. Prints KEY=value lines. The probe scripts carry the same text, and it holds no single quote.
+DISTRO_SCRIPT = r"""id=$(sed -n "s/^ID=//p" /etc/os-release 2>/dev/null | tr -d "\"")
+echo "OS_ID=$id"
+sed -n "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
+for b in openssl python3 nginx php node java; do
+p=$(command -v "$b" 2>/dev/null) && p=$(readlink -f "$p" 2>/dev/null) || p=
+pkg=
+[ -n "$p" ] && pkg=$(dpkg-query -S "$p" 2>/dev/null | sed -n "1s/: .*//p")
+ver=
+[ -n "$pkg" ] && ver=$(dpkg-query -W -f "\${Version}" "$pkg" 2>/dev/null)
+from=
+[ -n "$ver" ] && from=$(apt-cache show "$pkg=$ver" 2>/dev/null | sed -n "s/^Origin: //p" | sed -n 1p)
+new=
+[ -n "$ver" ] && new=$(apt-cache policy "$pkg" 2>/dev/null | sed -n "s/^ *Candidate: //p" | sed -n 1p)
+echo "PKG=$b|$pkg|$ver|$from|$new"
+done
+[ "$id" = ubuntu ] || { echo SCAN=unsupported; exit 0; }
+command -v pro >/dev/null 2>&1 || { echo SCAN=no-pro; exit 0; }
+echo SCAN=ubuntu-pro
+printf DATA=
+pro api u.pro.security.cves.v1 2>/dev/null | gzip -c | base64 | tr -d "\n"
+echo
 exit 0"""
 DOCKER_FORMAT = '{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{index . "org.opencontainers.image.version"}}{{end}}'
 
@@ -88,6 +120,17 @@ def origin_command(component: str, host, ctid, container, docker, ssh_cfg) -> st
         return f"wood-probe origin {where} {component}"
     prefix = f"{docker or 'docker'} exec {where} " if container else ""
     return f"{prefix}sh -c '{ORIGIN_SCRIPT}' sh {ORIGIN_BINARIES[component]}"
+
+
+def distro_command(host, ctid, ssh_cfg) -> str:
+    """The SSH command that asks a host (or an LXC) what its distribution says about its own packages
+    (the `distro-cves` probe). It takes nothing from the caller, and it is not asked of Docker containers."""
+    how = mode(host, ctid, ssh_cfg)
+    if how == "pve-probe":
+        return f"wood-probe distro-cves {ctid}"
+    if how == "host-probe":
+        return "wood-probe distro-cves"
+    return f"sh -c '{DISTRO_SCRIPT}'"
 
 
 def docker_image_command(host, ctid, container, ssh_cfg):

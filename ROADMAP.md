@@ -18,9 +18,13 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
      so on the OS row.
    - **CVEs the distribution has already fixed.** A Debian or Ubuntu package of OpenSSL or Python is
      listed with every CVE of its upstream version, although the distribution has fixed most of them
-     without changing that version. Both publish, for each CVE and package, which package version has
-     the fix. For a component that comes from a distribution package, each CVE would be marked as fixed
-     by the distribution or not, and the count would say so: "45 CVEs, 41 fixed by Debian".
+     without changing that version. The first part is built, for Ubuntu: the item's panel shows which
+     of them Ubuntu still counts as open ("Affects this computer") and which it does not. Still to do:
+     - the status, the "latest" version (what the distribution offers, not upstream), the dashboard
+       counts and "needs attention" going by the distribution's list where there is one;
+     - alerts for a new CVE on that list, a fix that becomes available, and an exploited one;
+     - Debian, from its security tracker, read by WOOD itself: a second reader beside Ubuntu's;
+     - the same for an operating system row, and for the databases (their programs are not on the path).
 2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard, the
    Ignore button and removing a component that is not installed were the first parts of this.
 3. **More ready-made presets for common homelab apps.** pfSense and Blue Iris each have a preset that
@@ -30,8 +34,11 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
 
 ### What the distribution says
 
-- **Nothing is hidden.** A CVE the distribution has fixed stays in the list, marked as fixed and with
-  where that was read. Maintenance mode alone never changes the CVE list; only a statement from the
+- **Nothing is hidden.** A CVE the distribution does not count as open stays in the list, under its
+  own heading and with where that was read. It is never called "fixed": Ubuntu lists what is open, and
+  one that is missing was either fixed or never applied to its package.
+- **A failed question is not an answer.** If the distribution's list cannot be read, the panel says so
+  and shows the version-matched list alone, never "nothing open". Maintenance mode alone never changes the CVE list; only a statement from the
   distribution about that CVE and that package version does.
 - **Security updates and CVEs are counted apart.** One update can fix several CVEs, and a CVE can be
   fixed with no update waiting. Neither number is worked out from the other.

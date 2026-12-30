@@ -32,6 +32,33 @@ echo "BINARY=$p"
 sed -n -e "s/^ID=/OS_ID=/p" -e "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
 exit 0'
 
+# What the distro-cves probe runs, with no arguments at all: for a fixed list of programs, the package
+# each came from; then, on Ubuntu, the list of CVEs Ubuntu says are still open in its own packages. That
+# list is large, so it is sent packed and read by What's Out of Date, not here. It is a constant:
+# nothing the caller sends is ever part of it. Keep it the same as DISTRO_SCRIPT in app/transport.py.
+DISTRO='id=$(sed -n "s/^ID=//p" /etc/os-release 2>/dev/null | tr -d "\"")
+echo "OS_ID=$id"
+sed -n "s/^VERSION_ID=/OS_VERSION_ID=/p" /etc/os-release 2>/dev/null
+for b in openssl python3 nginx php node java; do
+p=$(command -v "$b" 2>/dev/null) && p=$(readlink -f "$p" 2>/dev/null) || p=
+pkg=
+[ -n "$p" ] && pkg=$(dpkg-query -S "$p" 2>/dev/null | sed -n "1s/: .*//p")
+ver=
+[ -n "$pkg" ] && ver=$(dpkg-query -W -f "\${Version}" "$pkg" 2>/dev/null)
+from=
+[ -n "$ver" ] && from=$(apt-cache show "$pkg=$ver" 2>/dev/null | sed -n "s/^Origin: //p" | sed -n 1p)
+new=
+[ -n "$ver" ] && new=$(apt-cache policy "$pkg" 2>/dev/null | sed -n "s/^ *Candidate: //p" | sed -n 1p)
+echo "PKG=$b|$pkg|$ver|$from|$new"
+done
+[ "$id" = ubuntu ] || { echo SCAN=unsupported; exit 0; }
+command -v pro >/dev/null 2>&1 || { echo SCAN=no-pro; exit 0; }
+echo SCAN=ubuntu-pro
+printf DATA=
+pro api u.pro.security.cves.v1 2>/dev/null | gzip -c | base64 | tr -d "\n"
+echo
+exit 0'
+
 # Software built from source is not in a standard place, so this host says where it is in a
 # settings file: one line each, with a name, the user to run it as and the full path to the
 # program. The caller sends only the name. What runs, and as whom, comes from the file.
@@ -165,6 +192,10 @@ case "$probe" in
             *)       die "unknown component" ;;
         esac
         inside sh -c "$ORIGIN" sh "$bin" ;;
+    distro-cves)
+        # distro-cves <ctid>: what the distribution in that LXC says about its own packages
+        args $# 2; need_ct; name=-
+        inside sh -c "$DISTRO" sh ;;
     build-version)
         # build-version <name>: the version of software built from source on this host, asked of
         # the program itself, as the user the settings file names and never as root
