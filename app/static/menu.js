@@ -17,7 +17,9 @@
 body{padding-left:max(216px,calc(216px*var(--fs,1)))}
 #menu{position:fixed;top:0;left:0;bottom:0;width:max(216px,calc(216px*var(--fs,1)));z-index:20;display:flex;flex-direction:column;gap:2px;overflow-y:auto;
   background:var(--panel);border-right:1px solid var(--line);padding:16px 10px 12px}
-#menu .brand{font-size:calc(16px*var(--fs,1));font-weight:700;letter-spacing:-.01em;padding:0 10px 14px;color:var(--text);text-decoration:none}
+#menu .brand{font-size:calc(16px*var(--fs,1));font-weight:700;letter-spacing:-.01em;padding:0 10px 14px;color:var(--text);text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px;line-height:1.2}
+.logo{width:2.6em;height:2.6em;flex:none}
+.logoname{text-align:center;line-height:1.15}
 #menu details{margin-bottom:4px}
 #menu summary{list-style:none;cursor:pointer;padding:calc(7px*var(--pad,1)) 10px;border-radius:8px;font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
 #menu summary::-webkit-details-marker{display:none}
@@ -34,7 +36,7 @@ body.viewer #menu .adminonly{display:none}
 @media (max-width:860px){
   body{padding-left:0}
   #menuBar{display:flex;position:sticky;top:0;z-index:15;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-  #menuBar b{flex:1;font-size:calc(15px*var(--fs,1))}
+  #menuBar b{flex:1;display:flex;align-items:center;gap:8px;min-width:0;font-size:calc(15px*var(--fs,1))}
   #menuBar button{padding:6px 12px}
   #menu{transform:translateX(-100%);transition:transform .18s ease;width:min(280px,84vw);box-shadow:none}
   body.menu-open #menu{transform:none}
@@ -45,16 +47,19 @@ body.viewer #menu .adminonly{display:none}
 @media (prefers-reduced-motion:reduce){#menu{transition:none}}`;
   document.head.appendChild(css);
 
+  // The logo: a refresh arrow round two servers. It is drawn here, not loaded as a picture, so that
+  // its colours are the theme's own (--ok, --text, --panel, --warn).
+  const LOGO = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M41.9 22.4A18 18 0 1 1 35.6 10.2" fill="none" stroke="var(--ok,#1f8a5b)" stroke-width="4.5" stroke-linecap="round"/><path d="M39.1 6 32 14.4l8.6 0z" fill="var(--ok,#1f8a5b)" stroke="var(--ok,#1f8a5b)" stroke-width="1.5" stroke-linejoin="round"/><rect x="13" y="15" width="22" height="8" rx="2.2" fill="var(--text,#1c2330)"/><rect x="13" y="25" width="22" height="8" rx="2.2" fill="var(--text,#1c2330)"/><g fill="var(--panel,#fff)"><circle cx="17.2" cy="19" r="1.4"/><circle cx="21.4" cy="19" r="1.4"/><circle cx="17.2" cy="29" r="1.4"/><circle cx="21.4" cy="29" r="1.4"/></g><circle cx="30.8" cy="29" r="1.9" fill="var(--warn,#b7690f)"/></svg>`;
   const bar = document.createElement("div");
   bar.id = "menuBar";
   bar.innerHTML = `<button id="menuOpen" aria-label="Open the menu" aria-expanded="false" aria-controls="menu">&#9776;</button>
-    <b>What's Out of Date</b><button class="checknow primary">Check now</button>`;
+    <b>${LOGO}<span class="logoname">What's Out<br>of Date</span></b><button class="checknow primary">Check now</button>`;
   const shade = document.createElement("div");
   shade.id = "menuShade";
   const menu = document.createElement("nav");
   menu.id = "menu";
   menu.setAttribute("aria-label", "Main menu");
-  menu.innerHTML = `<a class="brand" href="./">What's Out of Date</a>
+  menu.innerHTML = `<a class="brand" href="./">${LOGO}<span class="logoname">What's Out<br>of Date</span></a>
     <details data-section="dashboard"><summary>Dashboard</summary>${FILTERS.map(f => entry("filter", ...f)).join("")}</details>
     <details data-section="settings" class="adminonly"><summary>Settings</summary>${SETTINGS.map(s => entry("settings", ...s)).join("")}</details>
     <button class="checknow primary">Check now</button>

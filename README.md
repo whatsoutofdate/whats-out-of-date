@@ -651,7 +651,11 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
   affects Python on Windows only, and the container runs Linux. Dismiss a case like this with the Ignore
   button in the item's panel, giving a reason. It stays visible in the item's panel, marked Ignored, and an ignore applies
   to that one item only: the same CVE is still reported for anything else you track.
-- No CVE source is set for Mealie, or for containers tracked by digest.
+- **"CVE coverage unavailable" means not checked, not clean.** The item has no `cve:` setting, so nothing
+  says where to look it up. Mealie and Blue Iris are examples. Operating systems (Ubuntu, Debian, Proxmox)
+  are left out on purpose: a release number such as 24.04 does not say which packages are patched, so a
+  lookup would list every CVE ever filed against the release. For those, the support dates are what is
+  tracked. Containers tracked by digest show "needs a version tag" instead.
 
 ## Configuration mistakes
 

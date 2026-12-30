@@ -9,6 +9,9 @@ this file says so when they do.
   What's Out of Date, from Dense to Extra large text. Each signed-in user picks one under **Theme** in
   the menu, an admin can make one the default for everyone (`settings.style`), and your own go in
   `config/styles/`. With no style chosen the pages look exactly as before.
+- **A logo**, drawn in the colours of the theme in use, beside the name in the menu and on the login page.
+- An item that is not checked for vulnerabilities now reads "CVE coverage unavailable" instead of "no CVE
+  source", and its panel says that this is not the same as having none.
 
 ## 0.5.1
 

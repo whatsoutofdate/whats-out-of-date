@@ -241,7 +241,7 @@ function statusPill(i) {
 function cvePill(i) {
   const c = i.cve;
   if (i.mode === "digest") return `<span class="sub">needs a version tag</span>`;
-  if (!i.cve_source) return `<span class="sub">${i.parent ? "not matched" : "no CVE source"}</span>`;
+  if (!i.cve_source) return `<span class="sub">${i.parent ? "not matched" : "CVE coverage unavailable"}</span>`;
   if (i.cve_error) return `<span class="pill mute">Lookup failed</span>`;
   if (!i.cve_checked_at) return `<span class="sub">not checked yet</span>`;
   const ign = (c.ignored ? `<div class="sub">${c.ignored} ignored</div>` : "")
@@ -367,7 +367,7 @@ async function openPanel(id, quiet) {
     ${d.manual_entry ? `<input type="text" class="adminonly" id="manualV" placeholder="installed version" value="${esc(d.manual)}" size="16"><button class="adminonly" id="saveV">Save version</button>` : ""}</div>
     <h3>Known vulnerabilities in ${esc(d.current) || "this version"}</h3>`;
   if (d.mode === "digest") h += `<div class="sub">This container runs an untagged image (e.g. :latest), so only its image digest is known. Pin a version tag to get CVE matching.</div>`;
-  else if (!d.cve_source) h += `<div class="sub">No CVE source configured for this item.</div>`;
+  else if (!d.cve_source) h += `<div class="sub">CVE coverage unavailable: this item is not checked for known vulnerabilities, because nothing says where to look it up. That is not the same as having none.</div>`;
   else {
     h += `<div class="sub" style="margin-bottom:8px">Source: ${esc(d.cve_source)}${d.cve_checked_at ? " · checked " + new Date(d.cve_checked_at).toLocaleString() : ""}</div>`;
     if (d.cve_error) h += `<div class="err">${esc(d.cve_error)}</div>`;

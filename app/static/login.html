@@ -23,7 +23,9 @@ label{display:block;font-size:calc(12px*var(--fs,1));color:var(--muted);margin:0
 .msg{margin-top:10px;font-size:calc(13px*var(--fs,1));min-height:19px}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
 body{display:grid;place-items:center;min-height:100vh;padding:20px}
 form{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 26px 20px;width:min(360px,100%)}
-h1{margin-bottom:18px}
+h1{margin-bottom:18px;display:flex;align-items:center;gap:10px}
+.logo{width:2.85em;height:2.85em;flex:none}
+.logoname{text-align:center;line-height:1.15}
 .field{margin-bottom:14px}
 .field input{width:100%}
 button{width:100%;margin-top:4px}
@@ -34,7 +36,7 @@ code{font-family:var(--mono);font-size:calc(12px*var(--fs,1))}
 </head>
 <body>
 <form id="f" autocomplete="on">
-  <h1>What's Out of Date</h1>
+  <h1><svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M41.9 22.4A18 18 0 1 1 35.6 10.2" fill="none" stroke="var(--ok,#1f8a5b)" stroke-width="4.5" stroke-linecap="round"/><path d="M39.1 6 32 14.4l8.6 0z" fill="var(--ok,#1f8a5b)" stroke="var(--ok,#1f8a5b)" stroke-width="1.5" stroke-linejoin="round"/><rect x="13" y="15" width="22" height="8" rx="2.2" fill="var(--text,#1c2330)"/><rect x="13" y="25" width="22" height="8" rx="2.2" fill="var(--text,#1c2330)"/><g fill="var(--panel,#fff)"><circle cx="17.2" cy="19" r="1.4"/><circle cx="21.4" cy="19" r="1.4"/><circle cx="17.2" cy="29" r="1.4"/><circle cx="21.4" cy="29" r="1.4"/></g><circle cx="30.8" cy="29" r="1.9" fill="var(--warn,#b7690f)"/></svg><span class="logoname">What's Out<br>of Date</span></h1>
   <div class="field"><label for="user">User name</label><input type="text" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></div>
   <div class="field"><label for="password">Password</label><input type="password" id="password" name="password" autocomplete="current-password" required></div>
   <button class="primary" id="go">Sign in</button>

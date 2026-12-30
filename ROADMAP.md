@@ -12,12 +12,23 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
 
 1. **Styles: density, text size and font.** The other half of how the pages look, kept apart from
    themes. The notes on it are under "Styles" below.
-2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
+2. **What the distribution itself says.** Two things a Linux distribution knows that the vulnerability
+   databases do not. The notes on it are under "What the distribution says" below.
+   - **Updates waiting on a host.** An operating system item shows whether the release is still
+     supported, but not whether the host is patched. A new read-only question for the host probes, "how
+     many package updates are waiting, and how many are security updates", would let the dashboard say
+     so on the OS row.
+   - **CVEs the distribution has already fixed.** A Debian or Ubuntu package of OpenSSL or Python is
+     listed with every CVE of its upstream version, although the distribution has fixed most of them
+     without changing that version. Both publish, for each CVE and package, which package version has
+     the fix. For a component that comes from a distribution package, each CVE would be marked as fixed
+     by the distribution or not, and the count would say so: "45 CVEs, 41 fixed by Debian".
+3. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard and the
    Ignore button were the first parts of this.
-3. **More ready-made presets for common homelab apps.** pfSense and Blue Iris each have a preset that
+4. **More ready-made presets for common homelab apps.** pfSense and Blue Iris each have a preset that
    knows how to ask the app for its version. The same for other apps people commonly run, so that
    tracking one is a name and an address, not a probe to work out.
-4. **A rewrite of the documentation**, as the last step before 1.0.
+5. **A rewrite of the documentation**, as the last step before 1.0.
 
 ### Styles
 
@@ -32,7 +43,23 @@ What it asks of code written now:
   would be a second sheet beside it, with its own setting (`style:`) next to `theme:` in `config.yaml` and
   in a user's file.
 
+### What the distribution says
+
+- **Nothing is hidden.** A CVE the distribution has fixed stays in the list, marked as fixed and with
+  where that was read. Maintenance mode alone never changes the CVE list; only a statement from the
+  distribution about that CVE and that package version does.
+- **Security updates and CVEs are counted apart.** One update can fix several CVEs, and a CVE can be
+  fixed with no update waiting. Neither number is worked out from the other.
+- **The probe asks fixed questions.** Counting the updates that are waiting is one more of them: nothing
+  from the caller, nothing written to the host, and the host scripts need updating on each host.
+- **Only where a distribution publishes it.** For appliances and most apps there is nothing to ask, so
+  a match on the version stays what it is: a possible exposure, not a confirmed one.
+
 ### Smaller things
+
+- Say that a CVE matched on the version alone is a possible exposure, in the item's panel.
+- Tell "nobody has looked" apart from "looked, and the databases have nothing": a setting such as
+  `cve: none` on an item or preset, with wording to match, instead of one "CVE coverage unavailable".
 
 - The install scripts expect the public key in a file named `id_ed25519.pub`, a name that assumes a kind
   of key.
