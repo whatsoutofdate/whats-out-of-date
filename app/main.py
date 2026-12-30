@@ -1002,6 +1002,39 @@ def add_ignore(item_id: str, body: Ignore):
     return {"ok": True}
 
 
+@app.delete("/api/items/{item_id}/component")
+def remove_component(item_id: str):
+    """Take a component that is not installed off its parent's `components` list, in the file it is
+    written in. Only for one the last check found to be not installed: a component that is there is
+    taken off by hand, so that one click can never stop something real from being tracked."""
+    cfg = engine.item_cfg(item_id)
+    if not cfg or not cfg.get("parent") or not cfg.get("component"):
+        raise HTTPException(404, "This is not a component.")
+    row = engine.db.one("SELECT current, detect_error FROM items WHERE id=?", (item_id,))
+    if not row or row["current"] or not str(row["detect_error"] or "").startswith("Not installed"):
+        raise HTTPException(409, "Only a component that the last check found to be not installed can be removed here. "
+                                 "Take any other out of the item's `components` in the configuration by hand.")
+    parent, component = cfg["parent"], cfg["component"]
+    try:
+        for name in files.names():
+            if name == configfiles.IGNORES_FILE or not (name == files.main or name.startswith("items/")):
+                continue
+            try:
+                text = configfiles.cut_component(files.read(name), parent, component)
+            except (LookupError, yaml.YAMLError):
+                continue
+            problem = _problem(name, text)
+            if problem:
+                raise HTTPException(422, problem)
+            files.write(name, text)
+            engine.load_config()
+            return {"ok": True, "file": name, "parent": parent, "error": engine.config_error}
+    except ValueError as e:
+        raise _bad(e, 409)
+    raise HTTPException(409, f"`{component}` is not in this item's own `components` list, so it comes from its preset "
+                             "and cannot be removed here: give the item a `components` list of its own by hand.")
+
+
 @app.delete("/api/items/{item_id}/ignores/{cve_id}")
 def remove_ignore(item_id: str, cve_id: str):
     """Stop ignoring a CVE for one item. An ignore made with the button comes out of ignores.yaml; one

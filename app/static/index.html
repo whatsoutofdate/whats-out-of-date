@@ -367,7 +367,8 @@ async function openPanel(id, quiet) {
       ${maint(d) ? `<div>Support</div><div><span style="color:var(--maint);font-weight:600">Maintenance mode</span> · security fixes ${d.support_until ? "until " + esc(d.support_until) : "only"}${d.support_note ? `<div class="sub">${esc(d.support_note)}</div>` : ""}</div>` : ""}
       <div>Checked</div><div>${d.checked_at ? new Date(d.checked_at).toLocaleString() : "never"}</div>
       ${d.old_key ? `<div>SSH key</div><div><span style="color:var(--warn);font-weight:600">Old SSH key</span> · this host still only accepts the key that was replaced. It keeps working, but put the new public key on it; the list is under Settings &gt; Configuration.</div>` : ""}
-      ${d.detect_error ? `<div>Detection</div><div class="err">${esc(d.detect_error)}</div>` : ""}
+      ${d.detect_error ? `<div>Detection</div><div><div class="err" style="max-width:none;color:var(--bad)">${esc(d.detect_error)}</div>${d.parent && notInstalled(d)
+        ? `<div style="text-align:right;margin-top:8px"><button class="adminonly" id="dropComp" title="Takes it off the components list of the item it belongs to, in the configuration">Remove this component</button></div>` : ""}</div>` : ""}
       ${d.latest_error ? `<div>Upstream</div><div class="err">${esc(d.latest_error)}</div>` : ""}
     </div>
     <div class="row" style="margin-top:14px"><button id="recheck">Re-check this item</button>
@@ -430,6 +431,17 @@ async function openPanel(id, quiet) {
   p.querySelectorAll("[data-unignore]").forEach(b => b.onclick = () => changeIgnore(id, b.dataset.unignore, false));
   $("#recheck").onclick = async () => { await api(`api/items/${encodeURIComponent(id)}/check`, {method: "POST"}); startFast(); };
   showProgress();
+  // Only offered for a component the last check found to be not installed. One that is there is taken
+  // off by hand in the configuration, so a click here can never stop something real from being tracked.
+  if ($("#dropComp")) $("#dropComp").onclick = async () => {
+    const owner = (state.items.find(x => x.id === d.parent) || {}).name || d.parent, what = d.label || d.name;
+    if (!confirm(`Is ${owner} still working as it should without ${what}?\n\n`
+      + `OK takes ${what} off ${owner}'s components list in the configuration, so it is no longer checked there. `
+      + `Its version history is kept. If ${what} should be there, press Cancel and look at ${owner} first.`)) return;
+    const r = await api(`api/items/${encodeURIComponent(id)}/component`, {method: "DELETE"});
+    if (!r.ok) { alert((await r.json().catch(() => ({}))).detail || "That could not be removed."); return; }
+    await load(); openPanel(d.parent, true);
+  };
   if ($("#saveV")) $("#saveV").onclick = async () => {
     await api(`api/items/${encodeURIComponent(id)}/manual`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({version: $("#manualV").value})});
     startFast();

@@ -13,6 +13,9 @@ this file says so when they do.
   really read. Each component's version is also read with a pattern of its own, so a number in some
   other text is never taken for one. **Update the host scripts on each probed host** to get the plain
   "not installed" answer from the host; the fix in the app works with the old scripts too.
+- **Remove this component.** A component that shows as Not installed has a button in its panel, for
+  admins, that takes it off its item's `components` list in the configuration after a confirmation. Only
+  that entry changes. A component that is installed is still removed by hand.
 - **Styles**: text size, spacing and font can be changed, apart from the colours. Nine styles come with
   What's Out of Date, from Dense to Extra large text. Each signed-in user picks one under **Theme** in
   the menu, an admin can make one the default for everyone (`settings.style`), and your own go in

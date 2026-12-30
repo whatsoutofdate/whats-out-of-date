@@ -285,6 +285,94 @@ def _without(node, cve: str):
     return out
 
 
+def _less_component(doc, item_id: str, component: str):
+    """A parsed config or items file as it should be once one component is taken off one item. An item
+    left with no components has no `components` at all, however that was written."""
+    def item(it):
+        if not isinstance(it, dict):
+            return it
+        out = dict(it)
+        mine = it.get("name") and str(it.get("id") or slug(str(it["name"]))) == item_id
+        kept = [c for c in it.get("components") or []
+                if not (mine and (c.get("name") if isinstance(c, dict) else c) == component)]
+        out.pop("components", None)
+        if kept:
+            out["components"] = kept
+        return out
+    if isinstance(doc, dict):
+        return {**doc, "items": [item(it) for it in doc.get("items") or []]} if isinstance(doc.get("items"), list) else doc
+    return [item(it) for it in doc] if isinstance(doc, list) else doc
+
+
+def cut_component(text: str, item_id: str, component: str) -> str:
+    """Take one entry out of one item's `components:` list in a config or items file, touching nothing
+    else. Raises LookupError when no item in this file lists it, and ValueError when it is written in a
+    way that cannot be changed safely. The result is read back and compared before it is returned."""
+    by_hand = ValueError(f"`{component}` is written in a way that cannot be removed for you: take it out of the "
+                         f"item's `components` in the configuration by hand")
+    before = yaml.safe_load(text)
+    root = yaml.compose(text)             # the same file as a tree that knows where each part is written
+    items = root
+    if isinstance(root, yaml.MappingNode):
+        items = next((v for k, v in root.value if getattr(k, "value", None) == "items"), None)
+    found = None                          # (the components list, the entry in it)
+    for it in items.value if isinstance(items, yaml.SequenceNode) else []:
+        if not isinstance(it, yaml.MappingNode):
+            continue
+        fields = {k.value: v for k, v in it.value if isinstance(k, yaml.ScalarNode)}
+        name, own = fields.get("name"), fields.get("id")
+        if not isinstance(name, yaml.ScalarNode):
+            continue
+        if str(own.value if isinstance(own, yaml.ScalarNode) else slug(str(name.value))) != item_id:
+            continue
+        listed = fields.get("components")
+        for entry in listed.value if isinstance(listed, yaml.SequenceNode) else []:
+            called = entry
+            if isinstance(entry, yaml.MappingNode):
+                called = next((v for k, v in entry.value if getattr(k, "value", None) == "name"), None)
+            if isinstance(called, yaml.ScalarNode) and called.value == component:
+                if found:                 # listed twice: which one is meant is not ours to guess
+                    raise by_hand
+                found = (listed, entry)
+    if not found:
+        raise LookupError(component)
+    listed, entry = found
+    at, alone = listed.value.index(entry), len(listed.value) == 1
+    if listed.flow_style:                 # written as [php, node, os]
+        if alone:
+            start, end = entry.start_mark.index, entry.end_mark.index
+        elif at + 1 < len(listed.value):  # up to where the next entry starts, which takes the comma with it
+            start, end = entry.start_mark.index, listed.value[at + 1].start_mark.index
+        else:                             # the last one: from the end of the entry before it
+            start, end = listed.value[at - 1].end_mark.index, entry.end_mark.index
+        new = text[:start] + text[end:]
+    else:                                 # written as one "- entry" under another
+        lines = text.splitlines(keepends=True)
+        first = entry.start_mark.line
+        if not re.fullmatch(r"\s*-\s+", lines[first][:entry.start_mark.column]):
+            raise by_hand
+        if at + 1 < len(listed.value):
+            last = listed.value[at + 1].start_mark.line
+        else:
+            last = entry.end_mark.line + (1 if entry.end_mark.column else 0)
+            while last > first + 1 and (not lines[last - 1].strip() or lines[last - 1].lstrip().startswith("#")):
+                last -= 1                 # blank lines and comments after the last entry belong to what follows
+        del lines[first:last]
+        if alone:                         # a `components:` line with nothing left under it goes too
+            above = next((n for n in range(first - 1, -1, -1) if lines[n].strip() and not lines[n].lstrip().startswith("#")), None)
+            if above is None or not re.fullmatch(r"\s*(-\s+)?components:\s*(#.*)?", lines[above].rstrip("\r\n")) or "- " in lines[above]:
+                raise by_hand
+            del lines[above]
+        new = "".join(lines)
+    try:
+        after = yaml.safe_load(new)
+    except yaml.YAMLError:
+        raise by_hand from None
+    if _less_component(before, item_id, component) != _less_component(after, item_id, "") or before == after:
+        raise by_hand
+    return new
+
+
 def cut_written_ignore(text: str, item_id: str, cve: str) -> str:
     """Take one hand-written ignore_cves entry out of a config or items file, touching nothing else.
     Raises LookupError when this file has no such entry, and ValueError when it has one that cannot be

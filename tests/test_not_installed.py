@@ -11,6 +11,7 @@ import pytest
 
 from app import presets, sources
 from tests.test_support import context
+from tests.test_web import H, signed_in, web  # noqa: F401  (web is a fixture)
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "host-scripts"
 REAL_SH = "/bin/sh" if os.path.exists("/bin/sh") else None
@@ -170,6 +171,94 @@ def test_the_dashboard_never_calls_a_failed_or_missing_check_up_to_date():
     pill = page[page.index("function statusPill(i) {"):page.index('if (i.status === "ok")')]
     assert "Not installed" in pill and "Unreachable" in pill and "Check failed" in pill             # all three come first
     assert pill.count("return") == 3 and "Up to date" not in pill
+
+
+# ---------------------------------------------------------------- removing a component that is not installed
+@pytest.mark.parametrize("before, after", [
+    ("items:\n  - name: Box\n    host: h\n    components: [php, node, os]   # what it runs\n  - {name: Two, host: h, components: [node]}\n",
+     "items:\n  - name: Box\n    host: h\n    components: [php, os]   # what it runs\n  - {name: Two, host: h, components: [node]}\n"),
+    ("items:\n  - name: Box\n    components: [php, node]\n", "items:\n  - name: Box\n    components: [php]\n"),
+    ("items:\n  - name: Box\n    components: [node]\n    host: h\n", "items:\n  - name: Box\n    components: []\n    host: h\n"),
+    ("items:\n  - name: Box\n    components: [php, {name: node, cve: false}, os]\n", "items:\n  - name: Box\n    components: [php, os]\n"),
+    ("items:\n  - name: Box\n    components:\n      - php\n      # a note\n      - name: node\n        cve: false\n      - os\n    host: h\n",
+     "items:\n  - name: Box\n    components:\n      - php\n      # a note\n      - os\n    host: h\n"),
+    ("items:\n  - name: Box\n    components:\n      - php\n      - node\n\n  # next\n  - name: Two\n",
+     "items:\n  - name: Box\n    components:\n      - php\n\n  # next\n  - name: Two\n"),
+    ("items:\n  - name: Box\n    components:\n      - node\n    host: h\n", "items:\n  - name: Box\n    host: h\n"),
+    ("- name: Box\n  components: [node, os]\n- name: Two\n", "- name: Box\n  components: [os]\n- name: Two\n"),          # an items file
+    ("items:\r\n  - name: Box\r\n    components:\r\n      - node\r\n      - os\r\n", "items:\r\n  - name: Box\r\n    components:\r\n      - os\r\n"),
+    ("items:\n  - {name: A Box, id: box, components: [node, os]}\n", "items:\n  - {name: A Box, id: box, components: [os]}\n"),
+])
+def test_one_component_is_taken_out_of_the_text_and_nothing_else_changes(before, after):
+    from app import configfiles
+    assert configfiles.cut_component(before, "box", "node") == after
+
+
+def test_a_component_that_cannot_be_taken_out_safely_is_left_for_a_person():
+    from app import configfiles
+    with pytest.raises(LookupError):                                    # this file does not list it
+        configfiles.cut_component("items:\n  - name: Box\n    components: [php]\n", "box", "node")
+    with pytest.raises(LookupError):                                    # another item's is not touched
+        configfiles.cut_component("items:\n  - name: Other\n    components: [node]\n", "box", "node")
+    for text in ("items:\n  - name: Box\n    components: [node, node]\n",                                   # which one?
+                 "shared: &c [node, os]\nitems:\n  - name: Box\n    components: *c\n  - name: Two\n    components: *c\n"):
+        with pytest.raises(ValueError, match="by hand"):
+            configfiles.cut_component(text, "box", "node")
+
+
+def test_the_remove_button_works_only_for_a_component_that_is_not_installed(web, tmp_path):
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    written = ("items:\n  - name: Box\n    preset: manual\n    version: \"1.0\"\n    host: h\n"
+               "    components: [{name: php, cve: false}, {name: node, cve: false}]   # what it runs\n")
+    (cfg / "config.yaml").write_text(written, encoding="utf-8", newline="\n")
+    main, new, pw = web()
+    admin = signed_in(new, "admin", pw)
+    viewer = signed_in(new, "sam", admin.post("/api/users", headers=H, json={"name": "Sam", "role": "viewer"}).json()["password"])
+    e, on_disk = main.engine, lambda: (cfg / "config.yaml").read_text(encoding="utf-8")
+
+    check(e, "v22.14.0\n")                              # node is there; php's check printed nothing it knows
+    for target in ("box--node", "box--php"):            # installed, or failed some other way: not removable here
+        r = admin.delete(f"/api/items/{target}/component", headers=H)
+        assert r.status_code == 409 and "by hand" in r.json()["detail"], r.text
+    assert admin.delete("/api/items/box/component", headers=H).status_code == 404          # not a component
+    assert admin.delete("/api/items/nothing--node/component", headers=H).status_code == 404
+    assert on_disk() == written
+
+    check(e, SHELL_SAID, 127)                           # now neither is installed
+    assert viewer.delete("/api/items/box--node/component", headers=H).status_code == 403   # admins only
+    assert new().delete("/api/items/box--node/component", headers=H).status_code == 401
+    assert on_disk() == written
+    r = admin.delete("/api/items/box--node/component", headers=H)
+    assert r.status_code == 200 and r.json() == {"ok": True, "file": "config.yaml", "parent": "box", "error": ""}, r.text
+    assert on_disk() == written.replace(", {name: node, cve: false}", "")                  # the comment and the rest stay
+    assert [i["id"] for i in e.items] == ["box", "box--php"]
+    assert "box--node" not in [i["id"] for i in e.list_items()]
+    # its history is kept in the database, as for any item taken out of the configuration
+    assert e.db.q("SELECT version FROM history WHERE item_id='box--node'")[0]["version"] == "22.14.0"
+    assert admin.delete("/api/items/box--node/component", headers=H).status_code == 404    # already gone
+
+
+def test_a_component_that_comes_from_a_preset_is_not_removed_here(web, tmp_path):
+    cfg = tmp_path / "config"
+    (cfg / "presets").mkdir(parents=True)
+    (cfg / "presets" / "stack.yaml").write_text("stack:\n  detect: {type: manual}\n  components: [{name: node, cve: false}]\n", encoding="utf-8")
+    written = "items:\n  - {name: Box, preset: stack, version: \"1.0\", host: h}\n"
+    (cfg / "config.yaml").write_text(written, encoding="utf-8", newline="\n")
+    main, new, pw = web()
+    if "box--node" not in [i["id"] for i in main.engine.items]:
+        pytest.skip("presets do not carry components")
+    check(main.engine, SHELL_SAID, 127)
+    r = signed_in(new, "admin", pw).delete("/api/items/box--node/component", headers=H)
+    assert r.status_code == 409 and "preset" in r.json()["detail"]
+    assert (cfg / "config.yaml").read_text(encoding="utf-8") == written
+
+
+def test_the_button_is_only_drawn_for_a_missing_component_and_asks_first():
+    page = (SCRIPTS.parent / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'd.parent && notInstalled(d)' in page and 'class="adminonly" id="dropComp"' in page
+    click = page[page.index('$("#dropComp").onclick'):page.index('if ($("#saveV")) $("#saveV").onclick')]
+    assert click.index("confirm(") < click.index("/component") and "still working as it should without" in click
 
 
 # ---------------------------------------------------------------- the probe scripts
