@@ -338,6 +338,8 @@ or unticking one box in Blue Iris.
 | Latest version | from the vendor's change log, which What's Out of Date reads from the internet | the same, and also Blue Iris's own update check: the list its **News and Updates** window shows |
 | When Blue Iris itself has noticed a newer version | used if it says so at login, which it does not always do | always asked |
 | When the maintenance plan ends | yes | yes |
+| The newest release Blue Iris marks as stable | no | yes, shown when you open the item |
+| The vendor's news line, such as a security notice | no | yes, shown when you open the item |
 | What the login could do if it leaked | nothing: it cannot view cameras or clips | everything an administrator can: view cameras, change settings, install updates |
 
 What's Out of Date only ever reads. As an administrator it asks one more read-only question, the update

@@ -209,6 +209,17 @@ def test_blueiris_admin_user_also_gets_blue_iris_own_update_check(monkeypatch):
     assert cmds == ["login", "login", "updatecheck", "logout"]
     assert found["vendor_latest"] == {"version": "6.1.10.2", "date": "2026-12-26", "url": "https://blueirissoftware.com/changelog6.pdf"}
     assert found["plan"]["until"] == "2026-12-31"                      # no "support" text: the update check's date
+    assert found["notes"] == ["Newest stable release: 6.1.10.2 (2026-12-26)"]
+    # the stable release and the vendor's news line are what only an administrator is told
+    updates = {"news": "2026-11-10  Critical Security Updates\n https://example.org/news/3.pdf " + "x" * 400, "newversions": [
+        {"version": "6.1.9.3", "date": midnight_nz, "stable": False}, {"version": "6.1.9.1", "date": midnight_nz - 86400000 * 5, "stable": True},
+        {"version": "6.1.8.9", "stable": True}, {"version": "6.1.9.2", "stable": "yes"}]}
+    found, _ = bi(monkeypatch, data={"admin": True}, updates=updates)
+    assert "vendor_latest" not in found                                # up to date: nothing newer to name
+    assert found["notes"][0] == "Newest stable release: 6.1.9.1 (2026-12-21)"
+    assert found["notes"][1].startswith("News from Blue Iris: 2026-11-10 Critical Security Updates https://example.org/news/3.pdf x")
+    assert len(found["notes"][1]) == len("News from Blue Iris: ") + 300 and "\n" not in found["notes"][1]
+    assert "notes" not in bi(monkeypatch, data={"admin": False}, updates=updates)[0]
     # an update check that fails, is refused or says nothing never breaks reading the version
     for updates in (None, {}, {"newversions": "soon"}, {"newversions": []}, RuntimeError("timed out")):
         found, cmds = bi(monkeypatch, data={"admin": True}, updates=updates)

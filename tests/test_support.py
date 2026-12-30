@@ -113,7 +113,8 @@ def test_a_plan_reported_by_the_app_is_kept_without_calling_it_maintenance_or_en
     item = e.items[0]
     found = {"version": "6.1.9.3", "mode": "version",
              "vendor_latest": {"version": "6.1.9.9", "date": "2026-12-26", "url": "https://example.org/log"},
-             "plan": {"until": "2026-12-31", "ended": False, "note": "The plan runs until 2026-12-31."}}
+             "plan": {"until": "2026-12-31", "ended": False, "note": "The plan runs until 2026-12-31."},
+             "notes": ["Newest stable release: 6.1.9.1 (2026-12-21)", "News from Blue Iris: <b>hello</b>"]}
     monkeypatch.setattr(sources, "detect", lambda item, row, ctx: dict(found))
     monkeypatch.setattr(sources, "_latest_one", lambda spec, found, ctx: {"version": "6.1.9.5", "date": "2026-12-20", "url": "u"})
     bucket = []
@@ -122,6 +123,7 @@ def test_a_plan_reported_by_the_app_is_kept_without_calling_it_maintenance_or_en
     assert (row["support"], row["support_until"], row["support_note"], row["eol"]) == ("supported", "2026-12-31", "The plan runs until 2026-12-31.", 0)
     assert (row["status"], row["latest"], row["latest_date"]) == ("outdated", "6.1.9.9", "2026-12-26")   # what the app named wins
     assert e.summary()["maintenance"] == 0 and e.summary()["eol"] == 0
+    assert row["app_notes"] == "Newest stable release: 6.1.9.1 (2026-12-21)\nNews from Blue Iris: <b>hello</b>"   # kept as text
 
     found["plan"] = {"until": "2026-12-29", "ended": True, "note": "The plan ended on 2026-12-29."}
     e.check_item(item, context(), {}, bucket)
@@ -129,10 +131,10 @@ def test_a_plan_reported_by_the_app_is_kept_without_calling_it_maintenance_or_en
     assert (row["support"], row["support_until"], row["support_note"], row["eol"]) == ("", "2026-12-29", "The plan ended on 2026-12-29.", 0)
     assert {kind for kind in (ev["kind"] for ev in bucket)} <= {"release"}          # never an eol or maintenance event
 
-    del found["plan"]                                                               # no longer reported: nothing stale is left
+    del found["plan"], found["notes"]                                               # no longer reported: nothing stale is left
     e.check_item(item, context(), {}, bucket)
     row = e.list_items()[0]
-    assert (row["support"], row["support_until"], row["support_note"]) == ("", "", "")
+    assert (row["support"], row["support_until"], row["support_note"], row["app_notes"]) == ("", "", "", "")
 
 
 # ---------------------------------------------------------------- endoflife.date alone

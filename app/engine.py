@@ -289,6 +289,8 @@ class Engine:
 
         current, mode = row["current"], row["mode"]
         if found:
+            # lines the app itself reported while it was read; kept as they are, for the item's panel
+            upd["app_notes"] = "\n".join(str(line)[:400] for line in (found.get("notes") or [])[:6])
             mode = found["mode"]
             if found["version"] != current:
                 first = not current

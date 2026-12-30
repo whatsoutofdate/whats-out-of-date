@@ -280,11 +280,14 @@ def _bi_plan(text, expire_ms=None) -> dict:
                      if ended else f"The Blue Iris maintenance plan runs until {day}. Releases made after that day will need a renewal to install.")}
 
 
-def _bi_newest(versions) -> dict:
-    """The newest entry of an "updatecheck" reply's list of versions, as {'version','date','url'}."""
+def _bi_newest(versions, stable=False) -> dict:
+    """The newest entry of an "updatecheck" reply's list of versions, as {'version','date','url'}.
+    With stable=True, the newest one Blue Iris marks as a stable release."""
     best = None
     for one in versions if isinstance(versions, list) else []:
-        number = str(one.get("version") or "") if isinstance(one, dict) else ""
+        if not isinstance(one, dict) or (stable and one.get("stable") is not True):
+            continue
+        number = str(one.get("version") or "")
         if BI_VERSION.fullmatch(number) and (best is None or vtuple(number) > vtuple(best["version"])):
             best = {"version": number, "date": _bi_day(one.get("date")) if one.get("date") else "", "url": BI_CHANGELOG}
     return best or {}
@@ -325,7 +328,7 @@ def _blueiris(spec: dict) -> dict:
         if not version:
             raise ValueError("Blue Iris logged in but reported no version")
         out = {"version": str(version), "mode": "version"}
-        newer, expire = {}, None
+        newer, expire, notes = {}, None, []
         if isinstance(data.get("newversion"), str) and BI_VERSION.fullmatch(data["newversion"]):
             newer = {"version": data["newversion"], "date": "", "url": BI_CHANGELOG}
         if data.get("admin"):
@@ -336,6 +339,12 @@ def _blueiris(spec: dict) -> dict:
                 newest = _bi_newest(listed.get("newversions"))
                 if newest and (not newer or vtuple(newest["version"]) >= vtuple(newer["version"])):
                     newer = newest
+                # what only an administrator is told: the stable release, and the vendor's news line
+                steady = _bi_newest(listed.get("newversions"), stable=True)
+                if steady:
+                    notes.append(f"Newest stable release: {steady['version']}" + (f" ({steady['date']})" if steady["date"] else ""))
+                if isinstance(listed.get("news"), str) and listed["news"].strip():
+                    notes.append("News from Blue Iris: " + " ".join(listed["news"].split())[:300])
             except Exception:
                 pass
         if newer and vtuple(newer["version"]) > vtuple(out["version"]):
@@ -343,6 +352,8 @@ def _blueiris(spec: dict) -> dict:
         plan = _bi_plan(data.get("support"), expire)
         if plan:
             out["plan"] = plan
+        if notes:
+            out["notes"] = notes
         return out
     finally:
         try:   # do not leave the session open on the server
