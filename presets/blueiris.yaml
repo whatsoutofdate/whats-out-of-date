@@ -1,7 +1,9 @@
 # Blue Iris. The installed version comes from its own web server, logged in to as a Blue Iris user that
 # needs no admin rights (see "Blue Iris" in the README). The latest version comes from the change log the
 # app itself links to (a PDF with one "[6.1.9.3] - 2026-12-18" heading per release, newest first, which
-# also dates the installed version), falling back to the heading of the vendor's updates page.
+# also dates the installed version), falling back to the heading of the vendor's updates page. The login
+# also tells when the maintenance plan ends and, when Blue Iris has noticed one, a newer version; a user
+# who is an administrator is also given Blue Iris's own update check.
 blueiris:
   detect:
     type: blueiris

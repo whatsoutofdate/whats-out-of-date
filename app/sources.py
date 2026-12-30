@@ -241,16 +241,64 @@ def detect(item: dict, row: dict, ctx: Ctx) -> dict:
     if kind == "docker":
         return _detect_docker(item, spec, ctx)
     if kind == "blueiris":
-        return {"version": _blueiris_version(spec), "mode": "version"}
+        return _blueiris(spec)
     if kind == "self":
         return _detect_self(spec)
     raise ValueError(f"unknown detect type {kind!r}")
 
 
-def _blueiris_version(spec: dict) -> str:
+BI_CHANGELOG = "https://blueirissoftware.com/changelog6.pdf"
+BI_VERSION = re.compile(r"\d{1,5}(\.\d{1,5}){1,3}")
+
+
+def _bi_day(ms) -> str:
+    """A day from Blue Iris, which sends it as milliseconds at midnight in the server's own time zone.
+    Adding 13.5 hours lands on the right calendar day for every zone from UTC-10 to UTC+13."""
+    try:
+        return time.strftime("%Y-%m-%d", time.gmtime(float(ms) / 1000 + 13.5 * 3600))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def _bi_plan(text, expire_ms=None) -> dict:
+    """Blue Iris's maintenance plan, from the login reply's "support" text such as "31/12/2026 [Extended]".
+    Updates released after that day cannot be installed without renewing. {} when it is not stated."""
+    day = ""
+    found = re.match(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})", text) if isinstance(text, str) else None
+    if found:
+        d, m, y = (int(n) for n in found.groups())
+        if m > 12 >= d:                   # written month first
+            d, m = m, d
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            day = f"{y:04d}-{m:02d}-{d:02d}"
+    day = day or (_bi_day(expire_ms) if expire_ms else "")
+    if not day:
+        return {}
+    ended = day < time.strftime("%Y-%m-%d")
+    return {"until": day, "ended": ended,
+            "note": (f"The Blue Iris maintenance plan ended on {day}. Releases made after that day need a renewal to install."
+                     if ended else f"The Blue Iris maintenance plan runs until {day}. Releases made after that day will need a renewal to install.")}
+
+
+def _bi_newest(versions) -> dict:
+    """The newest entry of an "updatecheck" reply's list of versions, as {'version','date','url'}."""
+    best = None
+    for one in versions if isinstance(versions, list) else []:
+        number = str(one.get("version") or "") if isinstance(one, dict) else ""
+        if BI_VERSION.fullmatch(number) and (best is None or vtuple(number) > vtuple(best["version"])):
+            best = {"version": number, "date": _bi_day(one.get("date")) if one.get("date") else "", "url": BI_CHANGELOG}
+    return best or {}
+
+
+def _blueiris(spec: dict) -> dict:
     """Ask Blue Iris's own web server which version it is, logging in the way its web page does: the
     server hands out a session, and the answer is an MD5 of "user:session:password", so the password
-    itself is never sent. Any Blue Iris user will do; it does not need to be an administrator."""
+    itself is never sent. Any Blue Iris user will do; it does not need to be an administrator.
+
+    The same login also says when the maintenance plan ends and, when Blue Iris has noticed one, the
+    newer version it knows of. If the user IS an administrator, Blue Iris is also asked for its own
+    update check, the list its "News and Updates" window shows. A plain user is refused that, so it is
+    not tried."""
     url = spec["url"].rstrip("/") + "/json"
 
     def call(body):
@@ -272,10 +320,30 @@ def _blueiris_version(spec: dict) -> str:
     try:
         if reply.get("result") != "success":
             raise ValueError("Blue Iris refused the login: check the user name and password")
-        version = (reply.get("data") or {}).get("version")
+        data = reply.get("data") or {}
+        version = data.get("version")
         if not version:
             raise ValueError("Blue Iris logged in but reported no version")
-        return str(version)
+        out = {"version": str(version), "mode": "version"}
+        newer, expire = {}, None
+        if isinstance(data.get("newversion"), str) and BI_VERSION.fullmatch(data["newversion"]):
+            newer = {"version": data["newversion"], "date": "", "url": BI_CHANGELOG}
+        if data.get("admin"):
+            try:                          # extra, never a reason for the check to fail
+                check = call({"cmd": "updatecheck", "session": session})
+                listed = check.get("data") if check.get("result") == "success" and isinstance(check.get("data"), dict) else {}
+                expire = listed.get("maintenance_expire")
+                newest = _bi_newest(listed.get("newversions"))
+                if newest and (not newer or vtuple(newest["version"]) >= vtuple(newer["version"])):
+                    newer = newest
+            except Exception:
+                pass
+        if newer and vtuple(newer["version"]) > vtuple(out["version"]):
+            out["vendor_latest"] = newer
+        plan = _bi_plan(data.get("support"), expire)
+        if plan:
+            out["plan"] = plan
+        return out
     finally:
         try:   # do not leave the session open on the server
             call({"cmd": "logout", "session": session})
@@ -432,7 +500,22 @@ def released_on(item: dict, version: str, ctx: Ctx) -> str:
 
 def latest(item: dict, found: dict, ctx: Ctx):
     """Return {'version','date','url'} or None when the item has no upstream source.
-    `latest` may be a list of sources: the first one that answers wins, the rest are fallbacks."""
+    `latest` may be a list of sources: the first one that answers wins, the rest are fallbacks.
+    When the app itself named a newer version while it was being read (found['vendor_latest']), that
+    one wins if it is newer than what the sources say, and stands in for them when they fail."""
+    hint = found.get("vendor_latest")
+    try:
+        got = _latest_listed(item, found, ctx)
+    except Exception:
+        if not hint:
+            raise
+        got = None
+    if hint and (not got or vtuple(hint["version"]) > vtuple(got["version"])):
+        return {"version": hint["version"], "date": hint.get("date", ""), "url": hint.get("url", "")}
+    return got
+
+
+def _latest_listed(item: dict, found: dict, ctx: Ctx):
     spec = item.get("latest")
     if found.get("mode") == "digest":
         return {"version": registry_digest(found["image"])[7:19], "date": "", "url": ""}

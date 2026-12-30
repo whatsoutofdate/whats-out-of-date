@@ -373,6 +373,13 @@ class Engine:
                 upd["latest_error"] = upd["latest_error"] or short(e)
                 if changed:   # what was known belongs to another version
                     upd.update(blank)
+        elif found and found.get("plan"):
+            # A paid plan the app itself reported (Blue Iris): not end of life and not maintenance mode,
+            # so it raises no event. The date and the note are kept for the dashboard to show.
+            plan = found["plan"]
+            upd.update(blank)
+            upd.update(support="" if plan.get("ended") else "supported", support_until=plan.get("until", ""),
+                       support_note=plan.get("note", ""))
         elif found:
             upd.update(blank)
 

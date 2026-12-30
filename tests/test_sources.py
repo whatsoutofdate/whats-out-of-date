@@ -1,4 +1,5 @@
 """Version comparison, value picking and Docker image detection."""
+import time
 import pytest
 
 from app import sources, util
@@ -127,8 +128,9 @@ def test_the_app_reads_its_own_versions_without_any_host(monkeypatch):
 
 class FakeBlueIris:
     """Blue Iris's /json endpoint: hands out a session, then accepts md5("user:session:password")."""
-    def __init__(self, user="wood", password="s3cret", version="6.1.9.3", reply=None):
+    def __init__(self, user="wood", password="s3cret", version="6.1.9.3", reply=None, data=None, updates=None):
         self.user, self.password, self.version, self.reply, self.calls = user, password, version, reply, []
+        self.data, self.updates = data or {}, updates       # more of the login reply; the admin's update check
 
     def post(self, url, json=None, **kw):
         import hashlib
@@ -139,7 +141,12 @@ class FakeBlueIris:
             if json == {"cmd": "login"}:
                 body = {"result": "fail", "session": "abc123"}
             elif json.get("cmd") == "login" and json.get("response") == good:
-                body = {"result": "success", "session": "abc123", "data": {"version": self.version, "admin": False}}
+                body = {"result": "success", "session": "abc123", "data": {"version": self.version, "admin": False, **self.data}}
+            elif json.get("cmd") == "updatecheck":
+                if isinstance(self.updates, Exception):
+                    raise self.updates
+                body = ({"result": "success", "data": self.updates} if self.data.get("admin") and self.updates is not None
+                        else {"result": "fail", "data": {"reason": "Access denied"}})
             else:
                 body = {"result": "fail" if json.get("cmd") == "login" else "success"}
 
@@ -159,6 +166,74 @@ def test_blueiris_logs_in_reads_the_version_and_logs_out(monkeypatch):
     assert [url for url, _ in server.calls] == ["http://bi.test:81/json"] * 3
     assert server.calls[-1][1] == {"cmd": "logout", "session": "abc123"}
     assert "s3cret" not in str(server.calls)      # only the hash of the password is sent
+
+
+STRFTIME = time.strftime
+
+
+def bi(monkeypatch, **kw):
+    server = FakeBlueIris(**kw)
+    monkeypatch.setattr(sources.requests, "post", server.post)
+    monkeypatch.setattr(sources.time, "strftime", lambda fmt, *a: STRFTIME(fmt, *a) if a else "2026-12-30")   # today, for the test
+    return sources.detect({"detect": BI_SPEC}, {}, None), [body.get("cmd") for _, body in server.calls]
+
+
+def test_blueiris_plain_user_gets_the_plan_and_the_newer_version_blue_iris_knows_of(monkeypatch):
+    found, cmds = bi(monkeypatch, data={"support": "31/12/2026 [Extended]", "newversion": "6.1.9.9"})
+    assert cmds == ["login", "login", "logout"]                       # a plain user is not made to ask for what it would be refused
+    assert found["vendor_latest"] == {"version": "6.1.9.9", "date": "", "url": "https://blueirissoftware.com/changelog6.pdf"}
+    assert found["plan"]["until"] == "2026-12-31" and found["plan"]["ended"] is False and "runs until 2026-12-31" in found["plan"]["note"]
+    # nothing newer, an older or a nonsense "newversion", and no plan stated: just the version, as before
+    for data in ({}, {"newversion": "6.1.9.3"}, {"newversion": "6.1.9.1"}, {"newversion": None}, {"newversion": "<b>"}, {"support": ""}, {"support": 5}):
+        assert bi(monkeypatch, data=data)[0] == {"version": "6.1.9.3", "mode": "version"}
+
+
+@pytest.mark.parametrize("text, until, ended", [
+    ("31/12/2026 [Extended]", "2026-12-31", False), ("1/2/2027", "2027-02-01", False), ("12/31/2026", "2026-12-31", False),
+    ("29/12/2026", "2026-12-29", True), ("30/12/2026", "2026-12-30", False), ("never", None, None), ("40/40/2026", None, None),
+])
+def test_blueiris_maintenance_plan_date(monkeypatch, text, until, ended):
+    found, _ = bi(monkeypatch, data={"support": text})
+    assert (found.get("plan") or {}).get("until") == until and (found.get("plan") or {}).get("ended") == ended
+    if ended:
+        assert "ended on 2026-12-29" in found["plan"]["note"]
+
+
+def test_blueiris_admin_user_also_gets_blue_iris_own_update_check(monkeypatch):
+    midnight_nz = 1798196400000                                        # 2026-12-26 00:00 at UTC+13
+    updates = {"maintenance_expire": 1798628400000, "newversions": [
+        {"version": "6.1.9.8", "date": midnight_nz - 86400000 * 3, "stable": True},
+        {"version": "6.1.10.2", "date": midnight_nz, "stable": False}, {"version": "6.1.10.2", "date": midnight_nz, "stable": True},
+        {"version": "junk"}, "junk", {"date": 5}]}
+    found, cmds = bi(monkeypatch, data={"admin": True, "newversion": "6.1.9.8"}, updates=updates)
+    assert cmds == ["login", "login", "updatecheck", "logout"]
+    assert found["vendor_latest"] == {"version": "6.1.10.2", "date": "2026-12-26", "url": "https://blueirissoftware.com/changelog6.pdf"}
+    assert found["plan"]["until"] == "2026-12-31"                      # no "support" text: the update check's date
+    # an update check that fails, is refused or says nothing never breaks reading the version
+    for updates in (None, {}, {"newversions": "soon"}, {"newversions": []}, RuntimeError("timed out")):
+        found, cmds = bi(monkeypatch, data={"admin": True}, updates=updates)
+        assert found == {"version": "6.1.9.3", "mode": "version"} and cmds[-1] == "logout"
+    found, _ = bi(monkeypatch, data={"admin": True, "newversion": "6.1.9.9"}, updates=RuntimeError("timed out"))
+    assert found["vendor_latest"]["version"] == "6.1.9.9"              # what the login said still counts
+
+
+def test_a_newer_version_named_by_the_app_itself_wins_over_the_listed_sources(monkeypatch):
+    listed = {"version": "6.1.9.5", "date": "2026-12-20", "url": "https://example.org/log"}
+    monkeypatch.setattr(sources, "_latest_one", lambda spec, found, ctx: dict(listed))
+    item = {"latest": [{"type": "http", "url": "https://example.org/log"}]}
+    hint = {"version": "6.1.9.9", "date": "", "url": "https://example.org/app"}
+    assert sources.latest(item, {"version": "6.1.9.3", "mode": "version"}, None) == listed
+    assert sources.latest(item, {"version": "6.1.9.3", "mode": "version", "vendor_latest": hint}, None) == hint
+    older = {"version": "6.1.9.4", "date": "", "url": ""}
+    assert sources.latest(item, {"version": "6.1.9.3", "mode": "version", "vendor_latest": older}, None) == listed
+    assert sources.latest(item, {"version": "6.1.9.3", "mode": "version", "vendor_latest": dict(listed, date="")}, None) == listed   # same: keep the dated one
+
+    def down(spec, found, ctx):
+        raise RuntimeError("the change log could not be fetched")
+    monkeypatch.setattr(sources, "_latest_one", down)
+    assert sources.latest(item, {"version": "6.1.9.3", "mode": "version", "vendor_latest": hint}, None) == hint    # stands in for them
+    with pytest.raises(RuntimeError):
+        sources.latest(item, {"version": "6.1.9.3", "mode": "version"}, None)
 
 
 def test_blueiris_wrong_password_says_so_and_still_logs_out(monkeypatch):

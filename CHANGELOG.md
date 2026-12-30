@@ -5,6 +5,10 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Blue Iris**: the day the maintenance plan ends is shown, and when Blue Iris itself names a newer
+  version than the change log does, that one is used. If the Blue Iris user is an administrator, Blue
+  Iris's own update check is asked as well. The README sets out what a plain user and an administrator
+  each get, so you can choose.
 - An admin can make a theme the default for everyone with a button on the Theme page, instead of editing
   `config.yaml`.
 

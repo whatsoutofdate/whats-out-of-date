@@ -327,8 +327,27 @@ To undo all of this, delete the `wood` user in **System > User Manager**.
 ## Blue Iris, step by step
 
 What's Out of Date asks Blue Iris's own web server which version it is, logging in as a Blue Iris user.
-Any user can ask, so make one with as few rights as Blue Iris allows. The password itself is never sent:
-Blue Iris logs in with a one-time code worked out from it.
+The password itself is never sent: Blue Iris logs in with a one-time code worked out from it.
+
+**Decide first what rights the user gets.** Either works, and you can change your mind later by ticking
+or unticking one box in Blue Iris.
+
+| | A plain user (every box unticked) | An administrator |
+|---|---|---|
+| Installed version | yes | yes |
+| Latest version | from the vendor's change log, which What's Out of Date reads from the internet | the same, and also Blue Iris's own update check: the list its **News and Updates** window shows |
+| When Blue Iris itself has noticed a newer version | used if it says so at login, which it does not always do | always asked |
+| When the maintenance plan ends | yes | yes |
+| What the login could do if it leaked | nothing: it cannot view cameras or clips | everything an administrator can: view cameras, change settings, install updates |
+
+What's Out of Date only ever reads. As an administrator it asks one more read-only question, the update
+check, and nothing else. The plain user is the safer choice and is enough for most people: the change log
+names every release. Choose the administrator if the Blue Iris PC's own view of updates matters more to
+you than keeping this login harmless, or if What's Out of Date cannot reach the internet.
+
+**The maintenance plan.** Blue Iris installs releases made up to the day its maintenance plan ends.
+What's Out of Date shows that day when you open the item, and in the dashboard row during the plan's
+last 30 days and after it has ended. It is information only: it is not counted as end of life.
 
 1. **Check the web server is on.** In Blue Iris open **Settings** (the gear icon) and the **Web server**
    tab. **Enabled** must be ticked. Note the port number shown there: 81 on a new install, but yours
@@ -340,6 +359,7 @@ Blue Iris logs in with a one-time code worked out from it.
 3. **Take away what it does not need.** Under **Privileges**, untick every box: **Administrator**,
    **PTZ/control**, **Audio listen/talk**, **View clips**, **Create clips** and the rest. Reading the
    version needs none of them. Under **Notifications**, untick the boxes too. Click **OK**.
+   If you chose the administrator in the table above, leave **Administrator** ticked and untick the rest.
 
 The remaining steps are done in What's Out of Date's own web page, not in Blue Iris.
 

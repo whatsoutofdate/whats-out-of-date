@@ -207,10 +207,18 @@ const day = d => (d || "").slice(0, 10);
 
 // Maintenance mode: normal support has ended but free security fixes still arrive. Worth knowing, not a fault.
 const maint = i => i.support === "maintenance" && !i.eol;
+// A paid plan the app itself reported, such as Blue Iris's maintenance plan: a note and a date, without
+// maintenance mode or end of life. It is mentioned in the row only in its last 30 days and once it is over.
+const plan = i => !maint(i) && !i.eol && i.support_note && i.support_until ? i : null;
+function planLine(i) {
+  if (!plan(i)) return "";
+  const left = Math.ceil((new Date(i.support_until + "T23:59:59") - Date.now()) / 864e5);
+  return left > 30 ? "" : `<div class="sub" style="color:var(--warn);font-weight:600" title="${esc(i.support_note)}">updates ${left < 0 ? "ended" : "until"} ${esc(i.support_until)}</div>`;
+}
 function statusPill(i) {
   if (i.detect_error && !i.current) return `<span class="pill bad">Unreachable</span>`;
   const eol = i.eol ? ` <span class="pill bad">End of life</span>`
-    : maint(i) ? ` <span class="pill maint"${i.support_note ? ` title="${esc(i.support_note)}"` : ""}>Maintenance mode</span><div class="sub">security fixes ${i.support_until ? "until " + esc(i.support_until) : "only"}</div>` : "";
+    : maint(i) ? ` <span class="pill maint"${i.support_note ? ` title="${esc(i.support_note)}"` : ""}>Maintenance mode</span><div class="sub">security fixes ${i.support_until ? "until " + esc(i.support_until) : "only"}</div>` : planLine(i);
   if (i.status === "ok") return `<span class="pill ok">Up to date</span>` + eol;
   if (i.status === "outdated") {
     const cls = i.level === "major" ? "warn" : "info";
@@ -340,6 +348,7 @@ async function openPanel(id, quiet) {
       <div>Latest</div><div><span class="ver">${esc(d.latest) || "&ndash;"}</span>${d.latest_date ? ` <span class="sub">released ${day(d.latest_date)}</span>` : ""} ${d.latest_url ? link(d.latest_url, "release notes") : ""}</div>
       <div>Status</div><div>${statusPill(d)} ${lag ? `<span class="sub">${lag}</span>` : ""}</div>
       ${d.cycle ? `<div>Branch</div><div>${esc(d.cycle)}${!d.eol_date ? "" : d.support_note ? ` · upstream support ended ${esc(d.eol_date)}` : ` · security support ${d.eol ? "ended" : "until"} ${esc(d.eol_date)}`}</div>` : ""}
+      ${plan(d) ? `<div>Updates</div><div>${esc(d.support_note)}</div>` : ""}
       ${maint(d) ? `<div>Support</div><div><span style="color:var(--maint);font-weight:600">Maintenance mode</span> · security fixes ${d.support_until ? "until " + esc(d.support_until) : "only"}${d.support_note ? `<div class="sub">${esc(d.support_note)}</div>` : ""}</div>` : ""}
       <div>Checked</div><div>${d.checked_at ? new Date(d.checked_at).toLocaleString() : "never"}</div>
       ${d.old_key ? `<div>SSH key</div><div><span style="color:var(--warn);font-weight:600">Old SSH key</span> · this host still only accepts the key that was replaced. It keeps working, but put the new public key on it; the list is under Settings &gt; Configuration.</div>` : ""}
