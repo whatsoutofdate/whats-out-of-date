@@ -651,6 +651,10 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
   affects Python on Windows only, and the container runs Linux. Dismiss a case like this with the Ignore
   button in the item's panel, giving a reason. It stays visible in the item's panel, marked Ignored, and an ignore applies
   to that one item only: the same CVE is still reported for anything else you track.
+- **"Not installed" and "Check failed".** A component you listed that is not on that host or in that
+  container shows as Not installed: it has no version, so there is nothing to compare or look up. Take it
+  out of the item's `components` if that is right. Check failed means the last read did not work (a
+  stopped container, for example); the version beside it is from the last read that did.
 - **"CVE coverage unavailable" means not checked, not clean.** The item has no `cve:` setting, so nothing
   says where to look it up. Mealie and Blue Iris are examples. Operating systems (Ubuntu, Debian, Proxmox)
   are left out on purpose: a release number such as 24.04 does not say which packages are patched, so a

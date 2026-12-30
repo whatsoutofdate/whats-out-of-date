@@ -222,8 +222,14 @@ function planLine(i) {
   const left = Math.ceil((new Date(i.support_until + "T23:59:59") - Date.now()) / 864e5);
   return left > 30 ? "" : `<div class="sub" style="color:var(--warn);font-weight:600" title="${esc(i.support_note)}">updates ${left < 0 ? "ended" : "until"} ${esc(i.support_until)}</div>`;
 }
+// The check worked, and the program it asks about is not on that host or in that container.
+const notInstalled = i => !i.current && /^Not installed/.test(i.detect_error || "");
 function statusPill(i) {
+  if (notInstalled(i)) return `<span class="pill mute">Not installed</span>`;
   if (i.detect_error && !i.current) return `<span class="pill bad">Unreachable</span>`;
+  // The last read failed. What is shown beside it is from the last read that worked, so it is not
+  // called up to date: nobody knows that today.
+  if (i.detect_error) return `<span class="pill warn">Check failed</span><div class="sub">last read ${esc(i.current)}</div>`;
   const eol = i.eol ? ` <span class="pill bad">End of life</span>`
     : maint(i) ? ` <span class="pill maint"${i.support_note ? ` title="${esc(i.support_note)}"` : ""}>Maintenance mode</span><div class="sub">security fixes ${i.support_until ? "until " + esc(i.support_until) : "only"}</div>` : planLine(i);
   if (i.status === "ok") return `<span class="pill ok">Up to date</span>` + eol;
@@ -241,6 +247,7 @@ function statusPill(i) {
 function cvePill(i) {
   const c = i.cve;
   if (i.mode === "digest") return `<span class="sub">needs a version tag</span>`;
+  if (notInstalled(i)) return `<span class="sub">nothing to check</span>`;
   if (!i.cve_source) return `<span class="sub">${i.parent ? "not matched" : "CVE coverage unavailable"}</span>`;
   if (i.cve_error) return `<span class="pill mute">Lookup failed</span>`;
   if (!i.cve_checked_at) return `<span class="sub">not checked yet</span>`;

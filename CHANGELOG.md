@@ -5,6 +5,14 @@ this file says so when they do.
 
 ## Unreleased
 
+- **Fixed: a component that is not installed was given a made-up version.** On a host with no Node.js
+  the shell's complaint, "wood-probe: 90: node: not found", was read as version 90 and shown as up to
+  date. A check now looks at how the command ended before it looks for a version. A program that is not
+  there shows as **Not installed**, with no version, no history entry and no CVE check; any other failure
+  of a component check is a failed check, shown as **Check failed** beside the last version that was
+  really read. Each component's version is also read with a pattern of its own, so a number in some
+  other text is never taken for one. **Update the host scripts on each probed host** to get the plain
+  "not installed" answer from the host; the fix in the app works with the old scripts too.
 - **Styles**: text size, spacing and font can be changed, apart from the colours. Nine styles come with
   What's Out of Date, from Dense to Extra large text. Each signed-in user picks one under **Theme** in
   the menu, an admin can make one the default for everyone (`settings.style`), and your own go in

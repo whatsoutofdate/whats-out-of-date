@@ -80,18 +80,21 @@ def _cpe(*pairs):
     return [{"nvd": "cpe:2.3:a:" + p + ":{version}:*:*:*:*:*:*:*"} for p in pairs]
 
 
+# Each pattern names what the tool prints, at the start of a line, with a full version after it. It is
+# searched line by line. A pattern that takes "the first number in the output" would read a version out
+# of an error message, such as the line number in "wood-probe: 90: node: not found".
 COMPONENTS = {
-    "php": {"label": "PHP", "regex": r"PHP ([\d.]+)", "eol": "php", "cve": _cpe("php:php")},
-    "nginx": {"label": "nginx", "regex": r"nginx/([\d.]+)", "eol": "nginx", "cve": _cpe("f5:nginx", "nginx:nginx")},
-    "openresty": {"label": "OpenResty", "probe": "nginx", "regex": r"openresty/([\d.]+)",
+    "php": {"label": "PHP", "regex": r"^PHP (\d+\.\d+(?:\.\d+)*)", "eol": "php", "cve": _cpe("php:php")},
+    "nginx": {"label": "nginx", "regex": r"^nginx version: nginx/(\d+\.\d+(?:\.\d+)*)", "eol": "nginx", "cve": _cpe("f5:nginx", "nginx:nginx")},
+    "openresty": {"label": "OpenResty", "probe": "nginx", "regex": r"^nginx version: openresty/(\d+\.\d+(?:\.\d+)*)",
                   "github": "openresty/openresty", "cve": _cpe("openresty:openresty")},
-    "node": {"label": "Node.js", "regex": r"v?([\d.]+)", "eol": "nodejs", "cve": _cpe("nodejs:node.js")},
-    "python": {"label": "Python", "regex": r"Python ([\d.]+)", "eol": "python", "cve": _cpe("python:python")},
-    "openssl": {"label": "OpenSSL", "regex": r"OpenSSL ([\d.]+)", "eol": "openssl", "cve": _cpe("openssl:openssl")},
-    "java": {"label": "Java", "regex": r"version .?([\d.]+)", "eol": "eclipse-temurin"},  # no reliable CVE source by build
-    "mongodb": {"label": "MongoDB", "regex": r"db version v([\d.]+)", "eol": "mongodb", "cve": _cpe("mongodb:mongodb")},
-    "mariadb": {"label": "MariaDB", "regex": r"([\d.]+)-MariaDB", "eol": "mariadb", "cve": _cpe("mariadb:mariadb")},
-    "postgres": {"label": "PostgreSQL", "regex": r"PostgreSQL\)? ([\d.]+)", "eol": "postgresql",
+    "node": {"label": "Node.js", "regex": r"^v(\d+\.\d+\.\d+)", "eol": "nodejs", "cve": _cpe("nodejs:node.js")},
+    "python": {"label": "Python", "regex": r"^Python (\d+\.\d+(?:\.\d+)*)", "eol": "python", "cve": _cpe("python:python")},
+    "openssl": {"label": "OpenSSL", "regex": r"^OpenSSL (\d+\.\d+(?:\.\d+)*)", "eol": "openssl", "cve": _cpe("openssl:openssl")},
+    "java": {"label": "Java", "regex": r'^(?:openjdk|java) version "?(\d+(?:\.\d+)*)', "eol": "eclipse-temurin"},  # no reliable CVE source by build
+    "mongodb": {"label": "MongoDB", "regex": r"^db version v(\d+\.\d+(?:\.\d+)*)", "eol": "mongodb", "cve": _cpe("mongodb:mongodb")},
+    "mariadb": {"label": "MariaDB", "regex": r"\b(\d+\.\d+\.\d+)-MariaDB", "eol": "mariadb", "cve": _cpe("mariadb:mariadb")},
+    "postgres": {"label": "PostgreSQL", "regex": r"^(?:postgres|psql) \(PostgreSQL\) (\d+(?:\.\d+)+)", "eol": "postgresql",
                  "cve": _cpe("postgresql:postgresql")},
     "os": {"label": "OS", "os": True},
     "host-os": {"label": "Host OS", "probe": "os", "os": True, "host": True},

@@ -1,0 +1,240 @@
+"""A check that failed has printed no version. A program that is not there is "Not installed", any other
+failure is "Check failed", and neither is ever read as a version or called up to date."""
+import os
+import re
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from app import presets, sources
+from tests.test_support import context
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "host-scripts"
+REAL_SH = "/bin/sh" if os.path.exists("/bin/sh") else None
+needs_sh = pytest.mark.skipif(not REAL_SH or os.name == "nt", reason="needs a POSIX shell")
+# what really came back from a host with no Node.js, before the probe scripts were changed
+SHELL_SAID = "/usr/local/sbin/wood-probe: 90: node: not found\n"
+OUTPUTS = {  # what each tool prints for its version
+    "php": ("PHP 8.3.6 (cli) (built: Mar 19 2026 10:08:38) (NTS)\nCopyright (c) The PHP Group\n", "8.3.6"),
+    "nginx": ("nginx version: nginx/1.26.3\n", "1.26.3"),
+    "openresty": ("nginx version: openresty/1.25.3.1\n", "1.25.3.1"),
+    "node": ("v22.14.0\n", "22.14.0"),
+    "python": ("Python 3.12.3\n", "3.12.3"),
+    "openssl": ("OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)\n", "3.0.13"),
+    "java": ('openjdk version "21.0.6" 2025-01-21\nOpenJDK Runtime Environment (build 21.0.6+7-Ubuntu-124.04.1)\n', "21.0.6"),
+    "mongodb": ("db version v7.0.14\nBuild Info: {\n", "7.0.14"),
+    "mariadb": ("mariadb from 11.4.2-MariaDB, client 15.2 for debian-linux-gnu (x86_64) using  EditLine wrapper\n", "11.4.2"),
+    "postgres": ("postgres (PostgreSQL) 16.8 (Ubuntu 16.8-0ubuntu0.24.04.1)\n", "16.8"),
+}
+
+
+class StatusSSH:
+    """An SSH pool that says how the command ended, as the real one does."""
+    def __init__(self, out="", code=0, error=None):
+        self.cfg, self.out, self.code, self.error, self.sent = {}, out, code, error, []
+
+    def run_status(self, host, command, timeout=30, user=None):
+        self.sent.append(command)
+        if self.error:
+            raise self.error
+        return self.out, self.code
+
+    def run(self, host, command, timeout=30, user=None):
+        return self.run_status(host, command)[0]
+
+    def close(self):
+        pass
+
+
+def read(component, out, code):
+    spec = {"type": "ssh", "host": "h", "command": "wood-probe component - " + component, "strict": True,
+            "regex": presets.COMPONENTS[component]["regex"]}
+    ctx = context(StatusSSH(out, code))
+    return sources.detect({"detect": spec}, {}, ctx)
+
+
+# ---------------------------------------------------------------- reading a version
+@pytest.mark.parametrize("component", sorted(OUTPUTS))
+def test_each_component_is_read_with_a_pattern_of_its_own(component):
+    out, version = OUTPUTS[component]
+    assert read(component, out, 0) == {"version": version, "mode": "version"}
+    assert read(component, "WARNING: something else first\n" + out, 0)["version"] == version      # searched line by line
+    # no pattern takes a number out of another tool's output, or out of an error
+    for other, (theirs, _) in OUTPUTS.items():
+        same = {other, component} <= {"nginx", "openresty"} or other == component
+        if not same:
+            assert not re.search(presets.COMPONENTS[component]["regex"], theirs, re.M | re.S), (component, other)
+    for junk in (SHELL_SAID, "sh: 1: node: not found\n", "Error response from daemon: container 4f9a is not running\n",
+                 "90\n", "connection timed out after 30 seconds\n", "version 2\n", ""):
+        assert not re.search(presets.COMPONENTS[component]["regex"], junk, re.M | re.S), (component, junk)
+
+
+def test_a_missing_program_is_not_installed_and_no_version_is_read_from_the_complaint():
+    for out in (SHELL_SAID, "", "not installed\n", "v22.14.0\n"):      # even a real-looking version does not count
+        with pytest.raises(sources.NotInstalled, match="^Not installed"):
+            read("node", out, 127)
+    with pytest.raises(sources.NotInstalled, match="node: not found"):                              # the reason is kept
+        read("node", SHELL_SAID, 127)
+    with pytest.raises(sources.NotInstalled):                                                       # an older docker says it with 126
+        read("node", 'OCI runtime exec failed: exec: "node": executable file not found in $PATH\n', 126)
+
+
+@pytest.mark.parametrize("out, code, says", [
+    ("Error response from daemon: container 4f9a is not running\n", 1, "Check failed (exit code 1): Error response from daemon"),
+    ("wood-probe: bad container name\n", 2, "Check failed (exit code 2)"),
+    ("v22.14.0\n", 1, "Check failed (exit code 1)"),                  # failed, so what it printed is not trusted
+    ("permission denied\n", 126, "Check failed (exit code 126)"),
+    ("", 255, "Check failed (exit code 255)"),
+])
+def test_any_other_failure_is_a_failed_check(out, code, says):
+    with pytest.raises(ValueError, match=re.escape(says)) as e:
+        read("node", out, code)
+    assert not isinstance(e.value, sources.NotInstalled)
+
+
+def test_an_ssh_failure_is_passed_on_and_a_server_that_gives_no_code_is_read_as_before():
+    spec = {"type": "ssh", "host": "h", "command": "x", "strict": True, "regex": presets.COMPONENTS["node"]["regex"]}
+    with pytest.raises(OSError, match="timed out"):
+        sources.detect({"detect": spec}, {}, context(StatusSSH(error=OSError("timed out"))))
+    assert sources.detect({"detect": spec}, {}, context(StatusSSH("v22.14.0\n", None)))["version"] == "22.14.0"
+
+
+def test_a_command_of_your_own_may_end_with_another_code_but_not_with_command_not_found():
+    spec = {"type": "ssh", "host": "h", "command": "mytool --version; false", "regex": r"mytool (\d+\.\d+)"}
+    assert sources.detect({"detect": spec}, {}, context(StatusSSH("mytool 4.2\n", 1)))["version"] == "4.2"
+    with pytest.raises(sources.NotInstalled):
+        sources.detect({"detect": spec}, {}, context(StatusSSH("sh: 1: mytool: not found\n", 127)))
+
+
+# ---------------------------------------------------------------- what a check stores
+CONFIG = """
+    items:
+      - name: Box
+        preset: manual
+        version: "1.0"
+        host: h
+        components: [{name: node, cve: false}]
+    """
+
+
+def check(e, out, code=0, error=None):
+    ctx, bucket = context(StatusSSH(out, code, error)), []
+    for item in e.items:
+        e.check_item(item, ctx, {}, bucket)
+    row = next(r for r in e.list_items() if r["component"] == "node")
+    history = [h["version"] for h in e.db.q("SELECT version FROM history WHERE item_id=? ORDER BY id", (row["id"],))]
+    return row, history, bucket
+
+
+def test_a_missing_component_stores_no_version_no_history_and_is_never_up_to_date(load):
+    e = load(CONFIG)
+    assert e.config_error == ""
+    row, history, bucket = check(e, SHELL_SAID, 127)
+    assert (row["current"], row["status"], row["latest"]) == ("", "unknown", "")
+    assert row["detect_error"].startswith("Not installed") and history == [] and bucket == []
+    assert row["cve_source"] == "" and row["cve"]["total"] == 0 and row["eol"] == 0 and row["support"] == ""
+
+    # it is installed later: read normally, as a first sighting
+    row, history, _ = check(e, "v22.14.0\n")
+    assert (row["current"], row["detect_error"], history) == ("22.14.0", "", ["22.14.0"]) and row["status"] != "unknown"
+
+    # and removed again: everything known about it is cleared, and the history keeps only real versions
+    row, history, bucket = check(e, "", 127)
+    assert (row["current"], row["status"], row["latest"], row["eol_date"], row["cycle"]) == ("", "unknown", "", "", "")
+    assert row["detect_error"] == "Not installed" and history == ["22.14.0"]
+    assert not [ev for ev in bucket if ev["kind"] == "updated"]
+
+
+@pytest.mark.parametrize("out, code, error", [
+    ("Error response from daemon: container 4f9a is not running\n", 1, None),       # a stopped container
+    ("", 0, OSError("Unable to connect to port 22 on h")),                          # ssh itself failed
+])
+def test_a_failed_check_keeps_the_last_version_it_read_and_adds_nothing(load, out, code, error):
+    e = load(CONFIG)
+    check(e, "v22.14.0\n")
+    row, history, bucket = check(e, out, code, error)
+    assert row["current"] == "22.14.0" and history == ["22.14.0"] and row["detect_error"]
+    assert not row["detect_error"].startswith("Not installed")
+    assert not [ev for ev in bucket if ev["kind"] == "updated"]
+    # on a first check there is nothing to keep
+    fresh = load(CONFIG.replace("Box", "Other"))
+    row, history, _ = check(fresh, out, code, error)
+    assert (row["current"], row["status"], history) == ("", "unknown", [])
+
+
+def test_the_dashboard_never_calls_a_failed_or_missing_check_up_to_date():
+    page = (SCRIPTS.parent / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    pill = page[page.index("function statusPill(i) {"):page.index('if (i.status === "ok")')]
+    assert "Not installed" in pill and "Unreachable" in pill and "Check failed" in pill             # all three come first
+    assert pill.count("return") == 3 and "Up to date" not in pill
+
+
+# ---------------------------------------------------------------- the probe scripts
+def probe(tmp_path, script, programs, *args):
+    """Run a probe script with only `programs` on its PATH. Each is {name: shell text}."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in {"sh": 'exec /bin/sh "$@"', **programs}.items():
+        path = bin_dir / name
+        path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8", newline="\n")
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    text = (SCRIPTS / script).read_text(encoding="utf-8")
+    text, n = re.subn(r"^PATH=.*$", f"PATH={bin_dir}", text, count=1, flags=re.M)
+    assert n == 1
+    copy = tmp_path / script
+    copy.write_text(text, encoding="utf-8", newline="\n")
+    done = subprocess.run([REAL_SH, str(copy), *args], capture_output=True, text=True, timeout=30)
+    return done.returncode, done.stdout, done.stderr
+
+
+PCT = 'shift 3; exec "$@"'          # stands in for `pct exec <ctid> -- <command>`: runs the command here
+DOCKER_MISSING = 'echo "OCI runtime exec failed: exec: \\"$3\\": executable file not found in \\$PATH: unknown"; exit 127'
+DOCKER_STOPPED = 'echo "Error response from daemon: container 4f9a is not running"; exit 1'
+WHERE = {"wood-host-probe": ("component", "-"), "wood-probe": ("component", "101", "-")}
+IN_APP = {"wood-host-probe": ("component", "app"), "wood-probe": ("component", "101", "app")}
+
+
+@needs_sh
+@pytest.mark.parametrize("script", ["wood-host-probe", "wood-probe"])
+def test_the_probe_answers_not_installed_with_127_and_prints_no_number(tmp_path, script):
+    code, out, err = probe(tmp_path, script, {"pct": PCT}, *WHERE[script], "node")
+    assert (code, out, err) == (127, "", "not installed\n")
+    assert not re.search(r"\d", out + err)                                              # nothing to mistake for a version
+
+    code, out, err = probe(tmp_path, script, {"pct": PCT, "node": "echo v22.14.0"}, *WHERE[script], "node")
+    assert (code, out.strip(), err) == (0, "v22.14.0", "")                              # normal output
+
+    # the stand-in still works, and only when both are missing is it "not installed"
+    code, out, err = probe(tmp_path, script, {"pct": PCT, "psql": 'echo "psql (PostgreSQL) 16.8"'}, *WHERE[script], "postgres")
+    assert (code, out.strip(), err) == (0, "psql (PostgreSQL) 16.8", "")
+    code, out, err = probe(tmp_path, script, {"pct": PCT, "mysql": 'echo "mysql  Ver 15.1 Distrib 10.11.6-MariaDB"'}, *WHERE[script], "mariadb")
+    assert code == 0 and "10.11.6-MariaDB" in out
+    (tmp_path / "bin" / "psql").unlink()
+    assert probe(tmp_path, script, {"pct": PCT}, *WHERE[script], "postgres") == (127, "", "not installed\n")
+
+
+@needs_sh
+@pytest.mark.parametrize("script", ["wood-host-probe", "wood-probe"])
+def test_inside_a_container_a_missing_program_and_a_stopped_container_are_told_apart(tmp_path, script):
+    code, out, err = probe(tmp_path, script, {"pct": PCT, "docker": DOCKER_MISSING}, *IN_APP[script], "node")
+    assert (code, out, err) == (127, "", "not installed\n")
+    code, out, err = probe(tmp_path, script, {"pct": PCT, "docker": DOCKER_STOPPED}, *IN_APP[script], "node")
+    assert code == 1 and "is not running" in out and "not installed" not in err
+    code, out, err = probe(tmp_path, script, {"pct": PCT, "docker": 'echo v22.14.0'}, *IN_APP[script], "node")
+    assert (code, out.strip()) == (0, "v22.14.0")
+    # still refused: an unknown component, a bad container name, extra words
+    for bad in ((*WHERE[script], "curl"), (*IN_APP[script][:-1], "a;b", "node"), (*WHERE[script], "node", "extra")):
+        code, out, err = probe(tmp_path, script, {"pct": PCT, "docker": "echo no"}, *bad)
+        assert code == 2 and out == "" and err.startswith("wood-probe: ")
+
+
+@pytest.mark.parametrize("script", ["wood-host-probe", "wood-probe"])
+def test_the_probe_scripts_say_why_and_keep_the_fixed_list(script):
+    text = (SCRIPTS / script).read_text(encoding="utf-8")
+    assert "\r" not in text and 'echo "not installed" >&2' in text and 'exit "$code" ;;' in text
+    assert "inside mariadb --version || inside mysql --version || code=$?" in text
+    assert "inside postgres --version || inside psql --version || code=$?" in text
+    assert shutil.which("sh") is None or subprocess.run(["sh", "-n", str(SCRIPTS / script)]).returncode == 0

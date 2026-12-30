@@ -152,7 +152,8 @@ class Engine:
                                                       container, parent.get("docker"), ssh_cfg)
             except ValueError as e:
                 raise ValueError(f"item {parent['name']!r}: {e}") from None
-            detect = {"type": "ssh", "host": parent["host"], "command": command}
+            # strict: the command is one of WOOD's own, so one that fails has printed no version
+            detect = {"type": "ssh", "host": parent["host"], "command": command, "strict": True}
             if cat.get("os"):
                 detect["os_release"] = True
             else:
@@ -294,6 +295,16 @@ class Engine:
         try:
             found = sources.detect(item, row, ctx)
             found["version"] = clean(found["version"])
+        except sources.NotInstalled as e:
+            # The check worked and the answer is that the program is not there. Nothing it knew before
+            # holds now, so the version, what it was compared with and its CVEs are all cleared. It is
+            # not written to the version history: "not installed" is not a version.
+            self.db.x("DELETE FROM cves WHERE item_id=?", (iid,))
+            self.db.update_item(iid, checked_at=now_iso(), detect_error=str(e)[:300], latest_error="", current="",
+                                latest="", latest_date="", latest_url="", status="unknown", level="",
+                                eol_date="", eol=0, cycle="", support="", support_until="", support_note="",
+                                app_notes="", cve_source="", cve_error="", cve_version="", cve_checked_at="")
+            return
         except Exception as e:
             upd["detect_error"] = short(e)
 

@@ -153,11 +153,18 @@ class SSHPool:
 
     def run(self, host, command, timeout=30, user=None) -> str:
         """`user` is the account one item asks for; without it the host's or the general ssh.user applies."""
+        return self.run_status(host, command, timeout, user)[0]
+
+    def run_status(self, host, command, timeout=30, user=None) -> tuple:
+        """(what the command printed, its exit code). The exit code is None when the server did not
+        send one. Whoever turns the output into a version must look at the code first: a command that
+        failed prints an error, and an error can hold a number."""
         with self.lock:
             _, out, err = self._client(host, user).exec_command(self._command(host, command), timeout=timeout)
             text = out.read().decode(errors="replace")
             etext = err.read().decode(errors="replace")
-            return text if text.strip() else etext
+            code = out.channel.recv_exit_status() if out.channel.status_event.wait(5) else None
+            return (text if text.strip() else etext), code
 
     def close(self):
         for c in self.clients.values():
@@ -166,6 +173,33 @@ class SSHPool:
             except Exception:
                 pass
         self.clients = {}
+
+
+class NotInstalled(ValueError):
+    """The program a check runs is not on that host or in that container. Not a fault of the
+    connection: the check worked, and the answer is that there is nothing there to have a version."""
+
+
+def _ssh_read(ctx, spec: dict) -> str:
+    """Run an ssh check and return what it printed, after looking at how the command ended.
+
+    Exit code 127 is the shell's "command not found" (126 with those words is docker's): the program
+    is not installed, and nothing in the output is a version. Any other failure of a `strict` check
+    (the components, whose commands are WOOD's own) is a failed check, for the same reason. A check
+    that is not strict keeps its output, because a command someone wrote themselves may print the
+    version and still end with a code other than 0."""
+    run = getattr(ctx.ssh, "run_status", None)
+    if run is None:                       # a pool that cannot tell how the command ended
+        return ctx.ssh.run(spec["host"], spec["command"], **_ssh_user(spec))
+    out, code = run(spec["host"], spec["command"], **_ssh_user(spec))
+    if not code:                          # 0, or the server did not say
+        return out
+    said = next((line.strip() for line in out.splitlines() if line.strip()), "")[:160]
+    if code == 127 or (code == 126 and re.search(r"not found|no such file", out, re.I)):
+        raise NotInstalled("Not installed" + (f": {said}" if said and said.lower() != "not installed" else ""))
+    if spec.get("strict"):
+        raise ValueError(f"Check failed (exit code {code})" + (f": {said}" if said else ""))
+    return out
 
 
 def _ssh_user(spec: dict) -> dict:
@@ -224,7 +258,7 @@ def detect(item: dict, row: dict, ctx: Ctx) -> dict:
         r = _http(spec, lan=True)
         return {"version": _pick(spec, r.text, r.json), "mode": "version"}
     if kind == "ssh":
-        out = ctx.ssh.run(spec["host"], spec["command"], **_ssh_user(spec))
+        out = _ssh_read(ctx, spec)
         if spec.get("os_release"):
             return _os_release(out)
         if spec.get("commit"):  # built from source: the "version" is a git commit
