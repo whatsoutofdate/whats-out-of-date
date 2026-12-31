@@ -235,6 +235,14 @@ function statusPill(i) {
   if (i.detect_error) return `<span class="pill warn">Check failed</span><div class="sub">last read ${esc(i.current)}</div>`;
   const eol = i.eol ? ` <span class="pill bad">End of life</span>`
     : maint(i) ? ` <span class="pill maint"${i.support_note ? ` title="${esc(i.support_note)}"` : ""}>Maintenance mode</span><div class="sub">security fixes ${i.support_until ? "until " + esc(i.support_until) : "only"}</div>` : planLine(i);
+  if (i.distro_status) {
+    // the distribution's own package: its archive decides what "up to date" means, not upstream's newest
+    const who = esc(distroName(i)), c = i.cve;
+    return (i.distro_status === "update" ? `<span class="pill info">Update available</span><div class="sub">${who} offers ${esc(i.latest)}</div>`
+      : i.distro_status === "paid" ? `<span class="pill warn">Fix needs ${who === "Ubuntu" ? "Ubuntu Pro" : "a paid plan"}</span><div class="sub">for ${c.paid} of ${c.total} open CVE${c.total > 1 ? "s" : ""}</div>`
+      : i.distro_status === "waiting" ? `<span class="pill mute">Waiting on ${who}</span><div class="sub">${c.waiting} open, no fix released yet</div>`
+      : `<span class="pill ok">Up to date</span>`) + eol;
+  }
   if (i.status === "ok") return `<span class="pill ok">Up to date</span>` + eol;
   if (i.status === "outdated") {
     const cls = i.level === "major" ? "warn" : "info";
@@ -257,8 +265,8 @@ function cvePill(i) {
   const ign = (c.ignored ? `<div class="sub">${c.ignored} ignored</div>` : "")
     + (c.stale ? `<div class="sub" title="An ignore_cves entry that no longer matches the installed version. Open the item for details.">${c.stale} ignore${c.stale > 1 ? "s" : ""} no longer needed</div>` : "");
   // with a list from the distribution: how many of them it still counts as open in its own package
-  const says = c.affects == null ? "" : `<div class="sub">${c.affects} affect${c.affects === 1 ? "s" : ""} this computer, according to ${esc(distroName(i))}</div>`;
-  if (!c.total) return (c.affects ? `<span class="pill warn">${c.affects} CVE${c.affects > 1 ? "s" : ""}</span>` : `<span class="pill ok">None known</span>`) + (c.affects ? says : "") + ign;
+  const says = c.affects == null ? "" : `<div class="sub">according to ${esc(distroName(i))}${c.matched ? ` · ${c.matched} listed for ${esc(i.current)} in general` : ""}</div>`;
+  if (!c.total) return `<span class="pill ok">${c.affects == null ? "None known" : "None open"}</span>` + says + ign;
   let h = c.kev ? `<span class="pill solid">${c.kev} exploited</span> ` : "";
   const cls = c.critical ? "bad" : c.high ? "warn" : "mute";
   const worst = c.critical ? `${c.critical} critical` : c.high ? `${c.high} high` : "";
@@ -268,8 +276,8 @@ function cvePill(i) {
 }
 const distroName = i => (i.distro_source || "").split(" ")[0];
 const kidsOf = id => state.items.filter(c => c.parent === id);
-const risky = c => c.cve.total > 0 || c.eol;
-const attention = i => i.status === "outdated" || i.cve.total > 0 || i.eol || i.detect_error || kidsOf(i.id).some(risky);
+const risky = c => c.cve.act > 0 || c.eol;   // act: something to do. Waiting on a distribution for a fix is not.
+const attention = i => i.status === "outdated" || i.cve.act > 0 || i.eol || i.detect_error || kidsOf(i.id).some(risky);
 const pass = i => {
   const q = $("#search").value.toLowerCase();
   if (q && !i.name.toLowerCase().includes(q)) return false;
@@ -365,10 +373,9 @@ async function openPanel(id, quiet) {
     <div class="sub">${esc(d.grp)}${d.link ? " · " + link(d.link, "open") : ""}</div>
     <h3>Version</h3><div class="kv">
       <div>Installed</div><div><span class="ver">${esc(d.current) || "&ndash;"}</span>${d.installed_release_date ? ` <span class="sub">released ${day(d.installed_release_date)}</span>` : ""}</div>
-      <div>Latest</div><div><span class="ver">${esc(d.latest) || "&ndash;"}</span>${d.latest_date ? ` <span class="sub">released ${day(d.latest_date)}</span>` : ""} ${d.latest_url ? link(d.latest_url, "release notes") : ""}</div>
+      <div>Latest</div><div><span class="ver">${esc(d.latest) || "&ndash;"}</span>${d.latest_date ? ` <span class="sub">released ${day(d.latest_date)}</span>` : ""} ${d.latest_url ? link(d.latest_url, "release notes") : ""}${d.distro_status ? `<span class="sub">the newest ${esc(distroName(d))} offers${d.upstream && d.upstream.latest ? ` · ${esc(d.label || "the project")}'s own newest is ${esc(d.upstream.latest)}` : ""}</span>` : ""}</div>
       <div>Status</div><div>${statusPill(d)} ${lag ? `<span class="sub">${lag}</span>` : ""}</div>
-      ${d.distro_package ? `<div>Package</div><div><span class="ver">${esc(d.distro_package)}</span> <span class="sub">from ${esc(d.distro_source)} · ${
-        !d.distro_candidate ? "" : d.distro_candidate === d.distro_package.split(" ")[1] ? `the newest ${esc(distroName(d))} offers` : `${esc(distroName(d))} offers ${esc(d.distro_candidate)}`}</span></div>` : ""}
+      ${d.distro_package ? `<div>Package</div><div><span class="ver">${esc(d.distro_package)}</span> <span class="sub">from ${esc(d.distro_source)}</span></div>` : ""}
       ${d.cycle ? `<div>Branch</div><div>${esc(d.cycle)}${!d.eol_date ? "" : d.support_note ? ` · upstream support ended ${esc(d.eol_date)}` : ` · security support ${d.eol ? "ended" : "until"} ${esc(d.eol_date)}`}</div>` : ""}
       ${d.app_notes ? `<div>From the app</div><div>${d.app_notes.split("\n").map(noteLine).join("<br>")}</div>` : ""}
       ${plan(d) ? `<div>Updates</div><div>${esc(d.support_note)}</div>` : ""}
@@ -411,7 +418,7 @@ async function openPanel(id, quiet) {
         ${c.kev ? `<span class="pill solid">Exploited in the wild${c.kev_date ? " · " + esc(c.kev_date) : ""}</span>` : ""}
         ${c.ransomware ? `<span class="pill bad">Ransomware use</span>` : ""}
         ${c.epss != null ? `<span class="pill mute" title="EPSS: probability of exploitation in the next 30 days">EPSS ${(c.epss * 100).toFixed(1)}%</span>` : ""}
-        ${c.fixed_in_latest === 1 ? `<span class="pill ok">Fixed in ${esc(d.latest)}</span>` : c.fixed_in_latest === 0 ? `<span class="pill warn">Not fixed in ${esc(d.latest)}</span>` : ""}
+        ${d.distro_source ? "" : c.fixed_in_latest === 1 ? `<span class="pill ok">Fixed in ${esc(d.latest)}</span>` : c.fixed_in_latest === 0 ? `<span class="pill warn">Not fixed in ${esc(d.latest)}</span>` : ""}
         <button class="mini adminonly" data-ignore="${esc(c.cve_id)}" title="Dismiss this CVE for this item, with a reason"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a4 4 0 0 0-4 4V8l-1.5 3v1h4.6a1 1 0 0 0 1.8 0h4.6v-1L12 8V5.5a4 4 0 0 0-4-4z"/><path d="M2 2l12 12" stroke="var(--panel)" stroke-width="3"/><path d="M2 2l12 12" stroke="currentColor" stroke-width="1.4"/></svg>Ignore</button>
         </div><p>${esc(c.summary)}</p><div class="sub">published ${esc(c.published)}</div></div>`;
       return h;
@@ -448,7 +455,7 @@ async function openPanel(id, quiet) {
     h += `<h3>Relies on</h3>`;
     for (const c of d.components) {
       h += `<div class="cve comp" data-id="${esc(c.id)}" style="cursor:pointer"><div class="row"><b>${esc(c.label)}</b>
-        <span class="ver">${esc(c.current) || "&ndash;"}</span>${c.latest && c.status === "outdated" ? `<span class="sub">latest in branch ${esc(c.latest)}</span>` : ""}
+        <span class="ver">${esc(c.current) || "&ndash;"}</span>${c.latest && c.status === "outdated" ? `<span class="sub">${c.distro_status ? "update waiting: " : "latest in branch "}${esc(c.latest)}</span>` : ""}
         <div class="spacer"></div>${statusPill(c)} ${c.cve_source ? cvePill(c) : ""}</div>
         ${c.detect_error ? `<div class="err">${esc(c.detect_error)}</div>` : ""}</div>`;
     }

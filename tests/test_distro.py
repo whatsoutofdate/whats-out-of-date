@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app import sources, transport
+from app import sources, transport, vuln
 from tests.test_not_installed import needs_sh, probe
 from tests.test_support import context
 
@@ -24,6 +24,11 @@ CONFIG = """
     """
 OPENSSL = "openssl|openssl|3.5.5-1ubuntu3.8|Ubuntu|3.5.5-1ubuntu3.8"
 PYTHON = "python3|python3.14-minimal|3.14.4-1ubuntu0.2|Ubuntu|3.14.4-1ubuntu0.2"
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    monkeypatch.setattr(vuln, "epss_scores", lambda ids: {i: 0.5 for i in ids})
 
 
 def pack(data) -> str:
@@ -75,12 +80,12 @@ class HostSSH:
         pass
 
 
-def checked(load, distro, engine=None, force=True, **versions):
+def checked(load, distro, engine=None, force=True, kev=None, **versions):
     e = engine or load(CONFIG)
     assert e.config_error == ""
     ctx = context(HostSSH(distro, **versions))
     for item in e.items:
-        e.check_item(item, ctx, {}, [], force_cve=force)
+        e.check_item(item, ctx, kev or {}, [], force_cve=force)
     return e, {r["component"]: r for r in e.list_items() if r["parent"]}, ctx.ssh
 
 
@@ -135,6 +140,84 @@ def test_the_version_matched_list_is_kept_and_each_entry_says_what_the_distribut
     assert not next(c for c in listed if c["cve_id"] == "CVE-2026-0005").get("distro_only")
     row = next(r for r in e.list_items() if r["id"] == "server--openssl")
     assert row["cve"]["total"] == 2 and row["cve"]["affects"] == 2      # the two counts are kept apart
+
+
+# ---------------------------------------------------------------- status, latest and what needs attention
+NEWER = "openssl|openssl|3.5.5-1ubuntu3.8|Ubuntu|3.5.5-1ubuntu3.9"
+
+
+def test_the_newest_version_is_the_one_the_distribution_offers_not_upstreams(load):
+    data = scan({"openssl": [("CVE-2026-0001", "fixed", "standard-updates", "3.5.5-1ubuntu3.9")]})
+    _, rows, _ = checked(load, answer(data, pkgs=(NEWER, PYTHON)))
+    r = rows["openssl"]
+    assert (r["status"], r["level"], r["latest"], r["distro_status"]) == ("outdated", "package", "3.5.5-1ubuntu3.9", "update")
+    assert r["cve"]["fixable"] == 1 and r["cve"]["act"] == 1
+    assert set(r["upstream"]) == {"latest", "status", "level"}        # what upstream has is kept, as information
+
+    _, rows, _ = checked(load, answer(data))                          # the archive offers nothing newer
+    r = rows["openssl"]
+    assert (r["status"], r["level"], r["latest"]) == ("ok", "", "3.5.5-1ubuntu3.8")
+
+
+def test_waiting_on_the_distribution_is_not_something_to_act_on_but_a_paid_fix_is(load):
+    waiting = scan({"openssl": [("CVE-2026-0005", "vulnerable", None, None), ("CVE-2026-0006", "unknown", None, None)]})
+    e, rows, _ = checked(load, answer(waiting))
+    r = rows["openssl"]
+    assert r["distro_status"] == "waiting" and r["status"] == "ok"
+    assert r["cve"]["total"] == 2 and r["cve"]["waiting"] == 2 and r["cve"]["act"] == 0   # still counted and shown
+    assert e.summary()["components_at_risk"] == 0
+
+    paid = scan({"openssl": [("CVE-2026-0005", "vulnerable", None, None), ("CVE-2026-0002", "fixed", "esm-apps", "1+esm1")]})
+    _, rows, _ = checked(load, answer(paid), engine=e)
+    r = rows["openssl"]
+    assert r["distro_status"] == "paid" and r["cve"]["paid"] == 1 and r["cve"]["act"] == 1
+    assert e.summary()["components_at_risk"] == 1
+
+    _, rows, _ = checked(load, answer(scan({})), engine=e)
+    assert rows["openssl"]["distro_status"] == "ok" and rows["openssl"]["cve"]["total"] == 0
+
+
+def test_an_exploited_cve_is_flagged_and_needs_attention_even_with_no_fix(load):
+    kev = {"CVE-2026-0005": {"dateAdded": "2026-12-20", "knownRansomwareCampaignUse": "Known"}}
+    e, rows, _ = checked(load, answer(scan({"openssl": [("CVE-2026-0005", "vulnerable", None, None),
+                                                        ("CVE-2026-0006", "vulnerable", None, None)]})), kev=kev)
+    r = rows["openssl"]
+    assert r["cve"]["kev"] == 1 and r["cve"]["act"] == 1 and r["distro_status"] == "waiting"
+    one = next(c for c in e.detail("server--openssl")["cves"] if c["cve_id"] == "CVE-2026-0005")
+    assert (one["kev"], one["kev_date"], one["ransomware"], one["epss"]) == (1, "2026-12-20", 1, 0.5)
+    assert e.summary()["kev"] == 1
+
+
+def test_the_counts_go_by_the_distribution_and_the_version_match_is_kept_beside_them(load):
+    e, _, _ = checked(load, answer(scan({"openssl": [("CVE-2026-0005", "vulnerable", None, None)]})))
+    for n in range(4):
+        e.db.x("INSERT INTO cves(item_id,cve_id,version,severity,score,summary,published,url,source,first_seen) "
+               "VALUES('server--openssl',?,'3.5.5','CRITICAL',9.8,'s','2026-01-01','u','NVD','x')", (f"CVE-2026-010{n}",))
+        e.db.x("INSERT INTO cves(item_id,cve_id,version,severity,score,summary,published,url,source,first_seen) "
+               "VALUES('server--python',?,'3.14.4','CRITICAL',9.8,'s','2026-01-01','u','NVD','x')", (f"CVE-2026-010{n}",))
+    e.db.update_item("server--python", distro_source="")         # as if Python were not Ubuntu's package
+    rows = {r["component"]: r for r in e.list_items() if r["parent"]}
+    c = rows["openssl"]["cve"]
+    assert (c["total"], c["matched"], c["critical"], c["high"], c["act"]) == (1, 4, 0, 1, 0)
+    c = rows["python"]["cve"]
+    assert (c["total"], c["matched"], c["critical"], c["act"], c["affects"]) == (4, None, 4, 4, None)   # as before
+    assert "distro_status" not in rows["python"]
+    assert len(e.detail("server--openssl")["cves"]) == 5         # all five are still in the panel
+
+
+def test_a_database_from_before_the_exploited_flag_upgrades_in_place(tmp_path):
+    import sqlite3
+    from app.db import DB
+    path = str(tmp_path / "old.db")
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE distro_cves (item_id TEXT, cve_id TEXT, state TEXT, fix_version TEXT DEFAULT '', "
+                "fix_origin TEXT DEFAULT '', priority TEXT DEFAULT '', severity TEXT DEFAULT '', score REAL, "
+                "summary TEXT DEFAULT '', published TEXT DEFAULT '', url TEXT DEFAULT '', first_seen TEXT, "
+                "PRIMARY KEY (item_id, cve_id))")
+    con.execute("INSERT INTO distro_cves(item_id,cve_id,state) VALUES('a','CVE-2026-0001','open')")
+    con.commit(); con.close()
+    row = DB(path).one("SELECT * FROM distro_cves")
+    assert row["kev"] == 0 and row["epss"] is None and row["state"] == "open"
 
 
 # ---------------------------------------------------------------- when there is no such list
@@ -293,3 +376,5 @@ def test_the_dashboard_shows_two_lists_and_never_drops_one():
     assert "not affect this computer, according to ${who} (${rest.length})" in page
     assert "rest.map(cveCard)" in page and "hit.map(cveCard)" in page          # both lists are drawn
     assert "may include CVEs the distribution has already fixed" in page        # said when the list was not read
+    assert "Waiting on ${who}" in page and "Update available" in page
+    assert "c.cve.act > 0" in page                                             # waiting alone is not "needs attention"

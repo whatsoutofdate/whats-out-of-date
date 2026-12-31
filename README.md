@@ -654,7 +654,15 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
   fix is waiting to be installed, needs Ubuntu Pro, or has not been released. **Does not affect this
   computer, according to Ubuntu** holds the rest of what was matched on the version number; it is closed
   until you open it and nothing is ever left out of it. Ubuntu's own priority is shown beside the usual
-  score, and the two can differ. The dashboard row keeps its count and adds "N affect this computer".
+  score, and the two can differ.
+  - **Such a component goes by Ubuntu, not by the project's own releases.** Its count on the dashboard is
+    Ubuntu's, with the number matched on the version beside it. "Latest" is the newest package Ubuntu
+    offers, and the project's own newest version is shown as information only. Its status is one of
+    **Update available** (Ubuntu offers a newer package), **Fix needs Ubuntu Pro**, **Waiting on Ubuntu**
+    (open CVEs, no fix released yet) or **Up to date**.
+  - **Waiting on Ubuntu is not "needs attention".** There is nothing to install. The CVEs are still
+    counted and listed. An update to install, a fix that needs Ubuntu Pro, or a CVE known to be exploited
+    does put the item under Needs attention.
   - It needs the `pro` command (the `ubuntu-pro-client` package, installed by default). No Ubuntu Pro
     subscription and no root are needed. The host packs the list and WOOD reads it; it is asked once per
     host per check, at most as often as `cve_interval_hours`.
@@ -665,8 +673,7 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
   - **Update the host scripts for this.** On hosts that use the locked-down probe, it is a new question,
     `distro-cves`. Until the scripts on a host are updated, its panel says the probe script is older than
     this check.
-  - Status, "latest version", alerts and what counts as needing attention do not use this yet: they still
-    go by the version-matched list.
+  - Alerts do not use this yet: a notification about a new CVE still comes from the version-matched list.
 - A CVE can match the version and still not apply, because NVD matches on product and version only. For
   example, the app's own Python component ships with CVE-2026-3087 ignored (at the time of writing): it
   affects Python on Windows only, and the container runs Linux. Dismiss a case like this with the Ignore

@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS cves (
 CREATE TABLE IF NOT EXISTS distro_cves (
   item_id TEXT, cve_id TEXT, state TEXT, fix_version TEXT DEFAULT '', fix_origin TEXT DEFAULT '',
   priority TEXT DEFAULT '', severity TEXT DEFAULT '', score REAL, summary TEXT DEFAULT '', published TEXT DEFAULT '',
-  url TEXT DEFAULT '', first_seen TEXT,
+  url TEXT DEFAULT '', first_seen TEXT, kev INTEGER DEFAULT 0, kev_date TEXT DEFAULT '', ransomware INTEGER DEFAULT 0,
+  epss REAL,
   PRIMARY KEY (item_id, cve_id)
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -54,6 +55,11 @@ class DB:
                            "distro_source", "distro_package", "distro_candidate", "distro_checked_at", "distro_note"):
                 try:
                     c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT DEFAULT ''")
+                except sqlite3.OperationalError:
+                    pass  # already there
+            for column in ("kev INTEGER DEFAULT 0", "kev_date TEXT DEFAULT ''", "ransomware INTEGER DEFAULT 0", "epss REAL"):
+                try:
+                    c.execute(f"ALTER TABLE distro_cves ADD COLUMN {column}")
                 except sqlite3.OperationalError:
                     pass  # already there
 

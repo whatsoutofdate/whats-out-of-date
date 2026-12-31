@@ -19,9 +19,8 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
    - **CVEs the distribution has already fixed.** A Debian or Ubuntu package of OpenSSL or Python is
      listed with every CVE of its upstream version, although the distribution has fixed most of them
      without changing that version. The first part is built, for Ubuntu: the item's panel shows which
-     of them Ubuntu still counts as open ("Affects this computer") and which it does not. Still to do:
-     - the status, the "latest" version (what the distribution offers, not upstream), the dashboard
-       counts and "needs attention" going by the distribution's list where there is one;
+     of them Ubuntu still counts as open ("Affects this computer") and which it does not, and the
+     status, the "latest" version, the counts and "needs attention" go by Ubuntu's list. Still to do:
      - alerts for a new CVE on that list, a fix that becomes available, and an exploited one;
      - Debian, from its security tracker, read by WOOD itself: a second reader beside Ubuntu's;
      - the same for an operating system row, and for the databases (their programs are not on the path).
@@ -37,6 +36,9 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
 - **Nothing is hidden.** A CVE the distribution does not count as open stays in the list, under its
   own heading and with where that was read. It is never called "fixed": Ubuntu lists what is open, and
   one that is missing was either fixed or never applied to its package.
+- **Waiting is not a fault.** Open CVEs with no fix released are counted and listed, but only something
+  that can be done (an update, a paid fix) or an exploited CVE asks for attention. The same reasoning
+  as maintenance mode.
 - **A failed question is not an answer.** If the distribution's list cannot be read, the panel says so
   and shows the version-matched list alone, never "nothing open". Maintenance mode alone never changes the CVE list; only a statement from the
   distribution about that CVE and that package version does.

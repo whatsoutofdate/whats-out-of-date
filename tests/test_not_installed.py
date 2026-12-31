@@ -168,7 +168,9 @@ def test_a_failed_check_keeps_the_last_version_it_read_and_adds_nothing(load, ou
 
 def test_the_dashboard_never_calls_a_failed_or_missing_check_up_to_date():
     page = (SCRIPTS.parent / "app" / "static" / "index.html").read_text(encoding="utf-8")
-    pill = page[page.index("function statusPill(i) {"):page.index('if (i.status === "ok")')]
+    # up to the first place anything can be called up to date: the distribution's own status, then upstream's
+    pill = page[page.index("function statusPill(i) {"):page.index('if (i.distro_status)')]
+    assert page.index('if (i.distro_status)') < page.index('if (i.status === "ok")')
     assert "Not installed" in pill and "Unreachable" in pill and "Check failed" in pill             # all three come first
     assert pill.count("return") == 3 and "Up to date" not in pill
 

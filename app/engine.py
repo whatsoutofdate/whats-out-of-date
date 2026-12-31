@@ -427,9 +427,9 @@ class Engine:
                 except Exception as e:
                     log.warning("reload of %s failed: %s", spec["device_of"], short(e))
         self._check_cves(item, row, current, mode, status, upd.get("latest", ""), kev_feed, bucket, force_cve)
-        self._check_distro(item, row, current, mode, "changed_at" in upd, ctx, force_cve)
+        self._check_distro(item, row, current, mode, "changed_at" in upd, ctx, force_cve, kev_feed)
 
-    def _check_distro(self, item, row, current, mode, changed, ctx, force):
+    def _check_distro(self, item, row, current, mode, changed, ctx, force, kev_feed=None):
         """What the distribution says about the package this component came from: which CVEs it still
         counts as open. Kept beside the list matched on the version number, never in place of it. A
         question that fails clears what was known and says why: a failed scan is never a count of zero."""
@@ -458,13 +458,20 @@ class Engine:
             self.db.update_item(iid, **{**nothing, "distro_note": short(e)[:300]})
             return
         known = {r["cve_id"]: r["first_seen"] for r in self.db.q("SELECT cve_id, first_seen FROM distro_cves WHERE item_id=?", (iid,))}
+        try:   # how likely each is to be exploited: good to have, and not worth losing the list over
+            epss = vuln.epss_scores([f["cve_id"] for f in found["cves"]]) if found["cves"] else {}
+        except Exception:
+            epss = {}
         with self.db.conn() as c:
             c.execute("DELETE FROM distro_cves WHERE item_id=?", (iid,))
             for f in found["cves"]:
+                k = (kev_feed or {}).get(f["cve_id"])      # known to be exploited, whoever listed the CVE
+                ransom = int(bool(k) and str(k.get("knownRansomwareCampaignUse", "")).lower() == "known")
                 c.execute("INSERT OR REPLACE INTO distro_cves(item_id,cve_id,state,fix_version,fix_origin,priority,severity,"
-                          "score,summary,published,url,first_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                          "score,summary,published,url,first_seen,kev,kev_date,ransomware,epss) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                           (iid, f["cve_id"], f["state"], f["fix_version"], f["fix_origin"], f["priority"], f["severity"],
-                           f["score"], f["summary"], f["published"], f["url"], known.get(f["cve_id"], now_iso())))
+                           f["score"], f["summary"], f["published"], f["url"], known.get(f["cve_id"], now_iso()),
+                           int(bool(k)), (k or {}).get("dateAdded", ""), ransom, epss.get(f["cve_id"])))
         self.db.update_item(iid, distro_source=found["source"], distro_package=f"{found['package']} {found['version']}",
                             distro_candidate=found["candidate"], distro_checked_at=now_iso(), distro_note="")
 
@@ -823,10 +830,21 @@ class Engine:
             d["critical"] += c["severity"] == "CRITICAL"
             d["high"] += c["severity"] == "HIGH"
             d["fixable"] += c["fixed_in_latest"] == 1
-        affects = {}
-        for c in self.db.q("SELECT item_id, cve_id FROM distro_cves"):
-            if c["cve_id"].upper() not in skip.setdefault(c["item_id"], self.ignored(c["item_id"])):
-                affects[c["item_id"]] = affects.get(c["item_id"], 0) + 1
+        said = {}   # what each item's distribution still counts as open in its package
+        for c in self.db.q("SELECT item_id, cve_id, state, severity, kev FROM distro_cves"):
+            if c["cve_id"].upper() in skip.setdefault(c["item_id"], self.ignored(c["item_id"])):
+                continue
+            d = said.setdefault(c["item_id"], {"total": 0, "kev": 0, "critical": 0, "high": 0, "fix": 0, "paid": 0,
+                                               "waiting": 0, "act": 0})
+            d["total"] += 1
+            d["kev"] += c["kev"]
+            d["critical"] += c["severity"] == "CRITICAL"
+            d["high"] += c["severity"] == "HIGH"
+            d["fix"] += c["state"] == "fix"
+            d["paid"] += c["state"] == "paid"
+            d["waiting"] += c["state"] in ("open", "unknown")
+            # something to do about it: a fix to install or to pay for, or one being exploited
+            d["act"] += c["state"] in ("fix", "paid") or bool(c["kev"])
         last = {h["item_id"]: h for h in self.db.q(
             "SELECT h.* FROM history h JOIN (SELECT item_id, MAX(id) m FROM history GROUP BY item_id) x ON h.id=x.m")}
         on_old = self.old_key_items()
@@ -834,14 +852,32 @@ class Engine:
             r["cve"] = counts.get(r["id"], dict(zero))
             r["stale_ignores"] = self.stale_ignores(r, present.get(r["id"], ()))
             r["cve"]["stale"] = len(r["stale_ignores"])
-            # with a list from the distribution: how many CVEs it still counts as open in its package
-            r["cve"]["affects"] = affects.get(r["id"], 0) if r.get("distro_source") else None
+            r["cve"].update(affects=None, matched=None, act=r["cve"]["total"])
+            if r.get("distro_source"):
+                self._by_distro(r, said.get(r["id"]) or {})
             h = last.get(r["id"]) or {}
             r["installed_release_date"] = h.get("release_date", "")
             r["installed_seen"] = "" if h.get("baseline") else h.get("seen_at", "")
             r["manual_entry"] = ((self.item_cfg(r["id"]) or {}).get("detect") or {}).get("type", "manual") == "manual"
             r["old_key"] = (r["parent"] or r["id"]) in on_old
         return rows
+
+    @staticmethod
+    def _by_distro(r: dict, d: dict):
+        """A component that is the distribution's own package goes by what the distribution says: its
+        list is the count, and the newest version is the one its archive offers. What was matched on
+        the version number, and what upstream has released, are kept beside it as information."""
+        c = r["cve"]
+        c.update(matched=c["total"], total=d.get("total", 0), kev=d.get("kev", 0), critical=d.get("critical", 0),
+                 high=d.get("high", 0), fixable=d.get("fix", 0), fix=d.get("fix", 0), paid=d.get("paid", 0),
+                 waiting=d.get("waiting", 0), act=d.get("act", 0), affects=d.get("total", 0))
+        installed = r["distro_package"].split(" ", 1)[-1]
+        offered = r.get("distro_candidate") or installed
+        r["upstream"] = {"latest": r["latest"], "status": r["status"], "level": r["level"]}
+        newer = offered != installed
+        r.update(latest=offered, latest_date="", latest_url="", status="outdated" if newer else "ok",
+                 level="package" if newer else "",
+                 distro_status="update" if newer else "paid" if c["paid"] else "waiting" if c["waiting"] else "ok")
 
     def detail(self, item_id):
         row = next((r for r in self.list_items() if r["id"] == item_id), None)
@@ -862,13 +898,16 @@ class Engine:
             said = {d["cve_id"].upper(): d for d in self.db.q("SELECT * FROM distro_cves WHERE item_id=?", (item_id,))}
             for c in cves:
                 d = said.pop(c["cve_id"].upper(), None)
+                if d and d["kev"] and not c["kev"]:
+                    c.update(kev=1, kev_date=d["kev_date"], ransomware=d["ransomware"])
                 c.update(distro_state=d["state"] if d else "", distro_priority=d["priority"] if d else "",
                          distro_fix=d["fix_version"] if d else "")
             for d in said.values():
                 up = d["cve_id"].upper()
                 cves.append({"item_id": item_id, "cve_id": d["cve_id"], "version": row["current"], "severity": d["severity"],
                              "score": d["score"], "summary": d["summary"], "published": d["published"], "url": d["url"],
-                             "source": row["distro_source"], "kev": 0, "kev_date": "", "ransomware": 0, "epss": None,
+                             "source": row["distro_source"], "kev": d["kev"] or 0, "kev_date": d["kev_date"] or "",
+                             "ransomware": d["ransomware"] or 0, "epss": d["epss"],
                              "fixed_in_latest": None, "first_seen": d["first_seen"], "distro_state": d["state"],
                              "distro_priority": d["priority"], "distro_fix": d["fix_version"], "distro_only": True,
                              "ignored": up in skip, "ignore_reason": skip.get(up, ""),
@@ -896,7 +935,7 @@ class Engine:
             "errors": sum(bool(i["detect_error"]) for i in items),
             "old_key": sum(bool(i.get("old_key")) for i in items),
             "components": len(parts),
-            "components_at_risk": sum(bool(i["cve"]["total"] or i["eol"]) for i in parts),
+            "components_at_risk": sum(bool(i["cve"]["act"] or i["eol"]) for i in parts),
             "last_check": self.db.meta_get("last_check"),
             "config_error": self.config_error,
             "progress": self.progress,

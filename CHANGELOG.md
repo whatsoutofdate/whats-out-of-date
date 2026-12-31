@@ -12,7 +12,11 @@ this file says so when they do.
   shows two lists, "Affects this computer" and "Does not affect this computer, according to Ubuntu"; the
   second is closed until opened and nothing is left out. Each entry in the first says whether a fix is
   waiting, needs Ubuntu Pro, or has not been released, with Ubuntu's own priority beside the score. The
-  dashboard row adds "N affect this computer". Status, alerts and "needs attention" are unchanged for now.
+  count on the dashboard is Ubuntu's, with the version-matched number beside it. "Latest" for such a
+  component is the newest package Ubuntu offers, and its status is Update available, Fix needs Ubuntu Pro,
+  Waiting on Ubuntu or Up to date. Waiting on Ubuntu alone does not put an item under Needs attention; an
+  update, a fix that needs Ubuntu Pro or an exploited CVE does. A CVE only Ubuntu lists carries the
+  "exploited in the wild" flag like any other. Alerts are unchanged for now.
   A question that fails is said to have failed, and is never shown as nothing open.
   **Host scripts must be updated on each probed host**: this is a new read-only question, `distro-cves`,
   which takes nothing from the caller. Until then the panel says the host's probe script is older.
