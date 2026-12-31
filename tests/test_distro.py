@@ -267,7 +267,7 @@ PCT = 'shift 3; exec "$@"'          # stands in for `pct exec <ctid> -- <command
 @pytest.mark.parametrize("script, args", [("wood-host-probe", ("distro-cves",)), ("wood-probe", ("distro-cves", "101"))])
 def test_the_probe_script_answers_in_the_shape_that_is_read(tmp_path, script, args):
     told = scan({"openssl": [("CVE-2026-0005", "vulnerable", None, None)]})
-    stand_ins = {**BASICS, "pct": PCT, "sh": 'exec /bin/sh "$@"', "pro": f"cat <<'EOF'\n{json.dumps(told)}\nEOF"}
+    stand_ins = {**BASICS, "pct": PCT, "sh": 'exec /bin/sh "$@"', "pro": f"/bin/cat <<'EOF'\n{json.dumps(told)}\nEOF"}
     code, out, err = probe(tmp_path, script, stand_ins, *args)
     assert code == 0, err
     got = sources.distro_answer(out)
