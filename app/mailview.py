@@ -4,6 +4,11 @@ A mail program is not a browser. It ignores style sheets and scripts, and the st
 Windows) only lay things out reliably with tables. So everything here is tables with the styles written on
 each element, and the colours are the theme's twelve, put in as plain values.
 
+Classic Outlook on Windows draws mail with Word, which is stricter still. It ignores margins, padding and
+width limits on anything that is not a table cell, and rounded corners everywhere. So every gap here is the
+padding of a table cell, every background is also given as a bgcolor attribute, and the few things only
+Outlook needs sit in "<!--[if mso]>" comments, which every other mail program skips.
+
 Each function takes the colours to use, as themes.colours() gives them. Today that is the theme set for
 everyone; when notifications go to people, it is that person's theme, and nothing here changes.
 """
@@ -19,10 +24,18 @@ def plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+GAP = "<!--[if mso]>&nbsp;<![endif]-->"      # Outlook drops a label's padding, so it gets spaces instead
+
+
 def _pill(text: str, key: str, c: dict, solid: bool = False) -> str:
     colour, back = (c["panel"], c["bad"]) if solid else (c[key], c["chip"])
-    return (f'<span style="display:inline-block;padding:2px 9px;margin:1px 0 1px 4px;border-radius:999px;font-size:12px;'
-            f'font-weight:700;white-space:nowrap;background:{back};color:{colour}">{escape(text)}</span>')
+    return (f'{GAP}<span style="display:inline-block;padding:2px 9px;margin:1px 0 1px 4px;border-radius:999px;font-size:12px;'
+            f'font-weight:700;white-space:nowrap;background:{back};color:{colour}">{GAP}{escape(text)}{GAP}</span>')
+
+
+def _block(inner: str, padding: str = "0") -> str:
+    """One row of the page. The space around it is the cell's padding, the one kind of space Outlook keeps."""
+    return f'<tr><td style="padding:{padding}">{inner}</td></tr>'
 
 
 def _whose(i: dict) -> str:
@@ -146,10 +159,11 @@ def _row(i: dict, kids: list, c: dict, first: bool) -> str:
 
 
 def _card(title: str, note: str, inner: str, c: dict) -> str:
-    return (f'<div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{c["muted"]};'
-            f'margin:22px 4px 8px">{escape(title)}' + (f' <span style="font-weight:400;text-transform:none;letter-spacing:0">· {escape(note)}</span>' if note else "")
-            + f'</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{c["panel"]};'
-            f'border:1px solid {c["line"]};border-radius:12px;border-collapse:separate">{inner}</table>')
+    head = (f'<div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{c["muted"]}">{escape(title)}'
+            + (f' <span style="font-weight:400;text-transform:none;letter-spacing:0">· {escape(note)}</span>' if note else "") + "</div>")
+    table = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{c["panel"]}" style="background:{c["panel"]};'
+             f'border:1px solid {c["line"]};border-radius:12px;border-collapse:separate">{inner}</table>')
+    return _block(head, "22px 4px 8px") + _block(table)
 
 
 def _tiles(tiles: list, c: dict) -> str:
@@ -157,20 +171,28 @@ def _tiles(tiles: list, c: dict) -> str:
     for n, label, key in tiles:
         colour = c[key] if n else c["text"]       # a nought is not coloured, as on the dashboard
         cells.append(f'<td width="{100 // len(tiles)}%" style="padding:0 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-                     f'style="background:{c["panel"]};border:1px solid {c["line"]};border-radius:12px;border-collapse:separate"><tr>'
+                     f'bgcolor="{c["panel"]}" style="background:{c["panel"]};border:1px solid {c["line"]};border-radius:12px;border-collapse:separate"><tr>'
                      f'<td style="padding:12px 14px"><div style="font-size:26px;line-height:1.1;font-weight:700;color:{colour}">{n}</div>'
                      f'<div style="font-size:12px;color:{c["muted"]};margin-top:2px">{escape(label)}</div></td></tr></table></td>')
-    return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px"><tr>{"".join(cells)}</tr></table>'
+    return _block(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{"".join(cells)}</tr></table>', "8px 0 0")
 
 
-def _page(heading: str, sub: str, body: str, base_url: str, c: dict) -> str:
-    button = (f'<div style="margin:24px 4px 0"><a href="{escape(base_url)}" style="display:inline-block;padding:10px 18px;border-radius:8px;'
-              f'background:{c["accent"]};color:{c["bg"]};font-weight:600;font-size:14px;text-decoration:none">Open What\'s Out of Date</a></div>') if base_url else ""
-    return (f'<div style="background:{c["bg"]};padding:22px 10px 30px;font-family:{FONT};color:{c["text"]}">'
-            f'<div style="max-width:680px;margin:0 auto">'
-            f'<div style="margin:0 4px"><div style="font-size:20px;font-weight:700;letter-spacing:-.01em">{escape(heading)}</div>'
-            f'<div style="font-size:13px;color:{c["muted"]};margin-top:2px">{escape(sub)}</div></div>'
-            f'{body}{button}</div></div>')
+def _page(heading: str, sub: str, rows: str, base_url: str, c: dict) -> str:
+    """The whole message: a background that fills the window, and a column 680 wide in the middle of it.
+    `rows` are _block()s."""
+    button = _block(
+        f'<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="{c["accent"]}" style="background:{c["accent"]};'
+        f'border-radius:8px;padding:10px 18px"><a href="{escape(base_url)}" style="color:{c["bg"]};font-weight:600;font-size:14px;'
+        f'text-decoration:none">Open What\'s Out of Date</a></td></tr></table>', "24px 4px 0") if base_url else ""
+    head = _block(f'<div style="font-size:20px;font-weight:700;letter-spacing:-.01em;color:{c["text"]}">{escape(heading)}</div>'
+                  f'<div style="font-size:13px;color:{c["muted"]};margin-top:2px">{escape(sub)}</div>', "0 4px")
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{c["bg"]}" style="background:{c["bg"]}">'
+            f'<tr><td align="center" style="padding:22px 10px 30px;font-family:{FONT};color:{c["text"]}">'
+            # Outlook has no "no wider than": it is given a table of that width instead
+            f'<!--[if mso]><table role="presentation" width="680" cellpadding="0" cellspacing="0" align="center"><tr><td><![endif]-->'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" align="center" style="max-width:680px;margin:0 auto;'
+            f'text-align:left;font-family:{FONT};color:{c["text"]}">{head}{rows}{button}</table>'
+            f'<!--[if mso]></td></tr></table><![endif]--></td></tr></table>')
 
 
 def digest(items: list, events: list, base_url: str, c: dict, summary: dict, when: datetime = None) -> str:
@@ -208,8 +230,8 @@ def digest(items: list, events: list, base_url: str, c: dict, summary: dict, whe
         if rows:
             body.append(_card(title, note, "".join(_row(i, mine, c, n == 0) for n, (i, mine) in enumerate(rows)), c))
     if fine:
-        body.append(f'<div style="font-size:13px;color:{c["muted"]};margin:14px 4px 0">{plural(fine, "other item")} '
-                    f'{"is" if fine == 1 else "are"} up to date with nothing to report.</div>')
+        body.append(_block(f'<div style="font-size:13px;color:{c["muted"]}">{plural(fine, "other item")} '
+                           f'{"is" if fine == 1 else "are"} up to date with nothing to report.</div>', "14px 4px 0"))
     if events:
         shown = list(reversed(events))[:SHOWN_EVENTS]
         rows = "".join(f'<tr><td style="{"" if n == 0 else "border-top:1px solid " + c["line"] + ";"}padding:8px 16px;font-size:13px;'
@@ -241,6 +263,6 @@ def alert(events: list, base_url: str, c: dict, heading: str = "") -> str:
         f'white-space:nowrap">{_pill(*_event_pill(e)[:2], c, _event_pill(e)[2])}</td>'
         f'<td style="{"" if n == 0 else "border-top:1px solid " + c["line"] + ";"}padding:11px 16px 11px 6px;font-size:14px;'
         f'color:{c["text"]}">{escape(str(e["title"]))}</td></tr>' for n, e in enumerate(order))
-    table = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;background:{c["panel"]};'
-             f'border:1px solid {c["line"]};border-radius:12px;border-collapse:separate">{rows}</table>')
+    table = _block(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{c["panel"]}" style="background:{c["panel"]};'
+                   f'border:1px solid {c["line"]};border-radius:12px;border-collapse:separate">{rows}</table>', "16px 0 0")
     return _page("What's Out of Date", heading or plural(len(events), "new thing") + " to know about", table, base_url, c)

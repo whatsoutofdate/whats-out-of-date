@@ -36,6 +36,8 @@ this file says so when they do.
   "Needs attention", "Updates available" and "Worth knowing". They are drawn in the theme set for
   everyone (the light default if none is set). "Since the last digest" lists the newest 15 changes and
   counts the rest. A plain-text copy is still sent for mail programs that show no formatting.
+- **Send the digest now.** A button on Settings > E-mail sends the digest to the e-mail address straight
+  away. It does not touch other channels, and the next scheduled digest still reports everything.
 - **A CVE that starts being exploited is announced again.** Until now a CVE sent an alert once, when it
   was first seen; if it was added to the list of CVEs exploited in the wild later, nothing more was sent.
   Now that sends a second alert, marked EXPLOITED, for every item.

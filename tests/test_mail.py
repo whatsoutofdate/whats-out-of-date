@@ -304,7 +304,7 @@ def test_the_email_page_signs_in_sends_a_test_and_signs_out(web, tmp_path, monke
     d = c.get("/api/config/mail").json()
     assert d["via"] == "microsoft" and d["ready"] and not d["microsoft"]["signed_in"] and d["microsoft"]["has_client_id"]
 
-    fake = Microsoft(Answer(200, CODE), Answer(200, GOOD), Answer(202))
+    fake = Microsoft(Answer(200, CODE), Answer(200, GOOD), Answer(202), Answer(202))
     monkeypatch.setattr(msmail.requests, "post", fake)
     r = c.post("/api/config/mail/microsoft/sign-in", headers=H)
     assert r.status_code == 200 and r.json()["user_code"] == "ABCD-EFGH" and "device_code" not in r.text
@@ -315,6 +315,22 @@ def test_the_email_page_signs_in_sends_a_test_and_signs_out(web, tmp_path, monke
 
     assert c.post("/api/test/email", headers=H).status_code == 200
     assert fake.calls[-1][0].endswith("/me/sendMail")
+
+    # "Send the digest now": by e-mail only, in the dashboard's layout, and the list of what has happened
+    # since the last digest is left for the scheduled one
+    import email
+    from email import policy
+    main.engine.db.x("INSERT INTO events(key,kind,item_id,title,detail,severity,kev,created_at,digested) "
+                     "VALUES('k','release','x','Something changed','','',0,'2027-01-01',0)")
+    before = len(fake.calls)
+    r = c.post("/api/test/digest-email", headers=H)
+    assert r.status_code == 200, r.text
+    assert len(fake.calls) == before + 1 and fake.calls[-1][0].endswith("/me/sendMail")
+    got = email.message_from_bytes(base64.b64decode(fake.calls[-1][1]["data"]), policy=policy.default)
+    assert got["Subject"].startswith("What's Out of Date digest:")
+    page = got.get_body(("html",)).get_content()
+    assert "Something changed" in page and "<!--[if mso]>" in page and 'bgcolor="' in page
+    assert main.engine.db.q("SELECT digested FROM events WHERE key='k'")[0]["digested"] == 0
 
     assert c.delete("/api/config/mail/microsoft", headers=H).status_code == 200
     assert c.delete("/api/config/mail/microsoft", headers=H).status_code == 404

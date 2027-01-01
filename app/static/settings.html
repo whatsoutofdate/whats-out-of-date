@@ -203,7 +203,7 @@ code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
   <div class="card">
     <h2>How e-mail is sent</h2>
     <p id="mailHow"></p>
-    <div class="row mid"><button id="mailTest" class="primary">Send a test e-mail</button><div class="msg" id="mailMsg" role="status" style="margin:0"></div></div>
+    <div class="row mid"><button id="mailTest" class="primary">Send a test e-mail</button><button id="mailDigest" title="Sends the digest to the e-mail address only. The next scheduled digest is not affected.">Send the digest now</button><div class="msg" id="mailMsg" role="status" style="margin:0"></div></div>
   </div>
   <div class="card" id="mailMs" style="display:none">
     <h2>Microsoft account</h2>
@@ -895,7 +895,7 @@ function showMail(d) {
   else if (d.host) how = `E-mail is handed to the mail server <b>${esc(d.host)}</b>.`;
   else how = "The configuration names no mail server (<code>host:</code>) yet, so no e-mail is sent.";
   $("#mailHow").innerHTML = how;
-  $("#mailTest").disabled = !d.ready || (ms && !ms.signed_in);
+  $("#mailTest").disabled = $("#mailDigest").disabled = !d.ready || (ms && !ms.signed_in);
   $("#mailMs").style.display = ms ? "" : "none";
   if (!ms) { mailWaiting(null); return; }
   let state;
@@ -924,6 +924,11 @@ $("#mailSignOut").onclick = async () => {
   if (!confirm("Sign out of the Microsoft account?\n\nNo e-mail is sent until someone signs in again.")) return;
   try { await api("api/config/mail/microsoft", "DELETE"); await loadMail(); say("#mailMsMsg", "Signed out.", "ok"); }
   catch (e) { say("#mailMsMsg", e.message, "bad"); }
+};
+$("#mailDigest").onclick = async () => {
+  say("#mailMsg", "Sending the digest…");
+  try { await api("api/test/digest-email", "POST"); say("#mailMsg", "Digest sent by e-mail. The next scheduled digest is not affected.", "ok"); }
+  catch (e) { say("#mailMsg", e.message, "bad"); }
 };
 $("#mailTest").onclick = async () => {
   say("#mailMsg", "Sending…");

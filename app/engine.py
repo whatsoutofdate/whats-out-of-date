@@ -843,8 +843,10 @@ class Engine:
             log.error("email sign-in: %s", short(e))
             self.db.meta_set("email_error", short(e))
 
-    def send_digest(self, channel=None):
-        """Weekly summary by e-mail and/or as a Home Assistant notification (channel=None: both)."""
+    def send_digest(self, channel=None, keep=False):
+        """Weekly summary by e-mail and/or as a Home Assistant notification (channel=None: both).
+        keep: leave "since the last digest" as it is, so the next scheduled digest still reports it all.
+        That is for a digest someone asked to see now, on one channel."""
         items = self.list_items()
         by_item = {}
         for c in self.db.q("SELECT * FROM cves"):
@@ -882,7 +884,8 @@ class Engine:
                     sent += 1
         if not sent:
             raise ValueError("no digest channel is configured")
-        self.db.x("UPDATE events SET digested=1")
+        if not keep:
+            self.db.x("UPDATE events SET digested=1")
 
     # ------------------------------------------------------------ queries
     @staticmethod

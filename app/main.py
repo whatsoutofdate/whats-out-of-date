@@ -1172,6 +1172,10 @@ def test_channel(channel: str):
                                          engine.settings.get("base_url", ""))
         elif channel == "digest":
             engine.send_digest()
+        elif channel == "digest-email":        # the button on the E-mail settings page: this channel only
+            if not n["email"]:
+                raise HTTPException(400, "notify.email is not fully configured")
+            engine.send_digest("email", keep=True)
         else:
             raise HTTPException(404)
     except HTTPException:
