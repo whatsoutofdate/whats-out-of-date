@@ -873,6 +873,56 @@ def config_delete(name: str):
     return {"ok": True}
 
 
+# ---- e-mail: how it is sent, and the Microsoft sign-in. Under /api/config, so only an admin reads it.
+def _mail_cfg() -> dict:
+    cfg = (engine.settings.get("notify") or {}).get("email")
+    return cfg if isinstance(cfg, dict) else {}
+
+
+@app.get("/api/config/mail")
+def mail_status():
+    """How e-mail is set up, and whether a Microsoft account is signed in. Never a password or a token."""
+    cfg = _mail_cfg()
+    via = notify.mail_via(cfg)
+    out = {"via": via, "set_up": bool(cfg), "has_to": bool(cfg.get("to")), "ready": bool(engine.channel("email")),
+           "host": str(cfg.get("host") or "") if via == "smtp" else ""}
+    if via == "microsoft":
+        out["microsoft"] = engine.mail_account.status(cfg)
+        out["microsoft"]["has_client_id"] = bool(cfg.get("client_id"))
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+def _microsoft_cfg() -> dict:
+    cfg = _mail_cfg()
+    if notify.mail_via(cfg) != "microsoft":
+        raise HTTPException(409, "The configuration does not say `via: microsoft` under notify.email.")
+    return cfg
+
+
+@app.post("/api/config/mail/microsoft/sign-in")
+def mail_sign_in():
+    """Start a sign-in: Microsoft gives a short code to type in at its own page."""
+    try:
+        return engine.mail_account.start(_microsoft_cfg())
+    except ValueError as e:
+        raise _bad(e, 502 if "Microsoft" in str(e) else 400)
+
+
+@app.post("/api/config/mail/microsoft/sign-in/check")
+def mail_sign_in_check():
+    """Has the code been entered yet? The page asks every few seconds while it waits."""
+    _microsoft_cfg()
+    return engine.mail_account.poll()
+
+
+@app.delete("/api/config/mail/microsoft")
+def mail_sign_out():
+    """Forget the Microsoft sign-in. Mail stops until someone signs in again."""
+    if not engine.mail_account.forget():
+        raise HTTPException(404, "No Microsoft account is signed in.")
+    return {"ok": True}
+
+
 class SecretValue(BaseModel):
     value: str
 
@@ -1111,7 +1161,8 @@ def test_channel(channel: str):
                 notify.ha_notify(target, "What's Out of Date", f"Test notification - {target['service']} works.",
                                  engine.settings.get("base_url", ""))
         elif channel == "email":
-            notify.send_email(n["email"], "What's Out of Date test", "Test message - this channel works.")
+            notify.send_email(n["email"], "What's Out of Date test", "Test message - this channel works.",
+                              account=engine.mail_account)
         elif channel in ("ntfy", "webhook"):
             targets = engine.targets(channel)
             if not targets:

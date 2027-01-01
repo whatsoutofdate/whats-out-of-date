@@ -5,6 +5,14 @@ this file says so when they do.
 
 ## Unreleased
 
+- **E-mail from a Microsoft account.** Outlook.com, Hotmail and Live mailboxes, and work or school ones,
+  no longer accept a user name and password from a program. With `via: microsoft` under `notify.email`,
+  you sign in once on Microsoft's own page from the new **Settings > E-mail** and approve sending only;
+  WOOD never sees the password and cannot read the mailbox. It needs an app registration of your own,
+  which is free; the README walks through it. Mail servers with a user name and password, Gmail with an
+  app password, and a relay on your own network work as before.
+- **Settings > E-mail** also shows how mail is being sent, has a button to send a test message, and lists
+  the configuration lines for each kind of mail account.
 - **What Ubuntu says about its own packages.** Ubuntu fixes security bugs in the OpenSSL, Python, nginx,
   PHP, Node.js and Java it packages without changing the version number, so a list matched on that number
   holds CVEs the package no longer has. For those components on an Ubuntu host or LXC, installed from

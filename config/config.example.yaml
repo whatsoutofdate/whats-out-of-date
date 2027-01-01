@@ -41,6 +41,11 @@ settings:
       to: ${SMTP_TO}
       digest: "mon 07:30"          # or "daily 07:30"; container local time (TZ in .env)
       immediate: [kev]             # mail straight away for CVEs known to be exploited
+      # A Microsoft account (outlook.com, hotmail.com, a work account) takes a sign-in, not a password.
+      # Replace host, port, username, password and from with these two lines, then sign in under
+      # Settings > E-mail. The README says how to get the client ID.
+      #   via: microsoft
+      #   client_id: 00000000-0000-0000-0000-000000000000
 
 # Read-only SSH for things with no version API. One key, one low-privilege user per host.
 ssh:

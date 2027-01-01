@@ -18,14 +18,33 @@ def ha_notify(cfg: dict, title: str, message: str, url: str = ""):
     r.raise_for_status()
 
 
-def send_email(cfg: dict, subject: str, text: str, html: str = ""):
+MAIL_VIA = ("smtp", "microsoft")     # how the email channel hands a message over; smtp when not said
+
+
+def mail_via(cfg: dict) -> str:
+    return str((cfg or {}).get("via") or "smtp").strip().lower()
+
+
+def send_email(cfg: dict, subject: str, text: str, html: str = "", account=None):
+    """Send one message. `account` is the signed-in Microsoft account (msmail.Account), needed only when
+    the channel says `via: microsoft`."""
+    microsoft = mail_via(cfg) == "microsoft"
+    if microsoft and account is None:
+        raise ValueError("no Microsoft account was given to send from")
     msg = EmailMessage()
-    msg["Subject"], msg["From"] = subject, cfg.get("from") or cfg.get("username")
+    msg["Subject"] = subject
+    # Microsoft sends as the account that signed in and refuses any other sender
+    sender = account.sender() if microsoft else cfg.get("from") or cfg.get("username")
+    if sender:
+        msg["From"] = sender
     to = cfg["to"] if isinstance(cfg["to"], list) else [cfg["to"]]
     msg["To"] = ", ".join(to)
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
+    if microsoft:
+        account.send(cfg, msg)
+        return
     port = int(cfg.get("port", 587))
     if cfg.get("ssl") or port == 465:
         server = smtplib.SMTP_SSL(cfg["host"], port, timeout=30, context=ssl.create_default_context())

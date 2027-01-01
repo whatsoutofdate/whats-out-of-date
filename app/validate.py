@@ -149,6 +149,16 @@ def check_settings(settings: dict) -> list:
             digest = target.get("digest")
             if digest and not DIGEST.match(str(digest).lower()):
                 out.append(f'{where}: digest must look like "mon 07:30" or "daily 07:30", not {digest!r}')
+            if name == "email":
+                via = str(target.get("via") or "smtp").strip().lower()
+                if via not in ("smtp", "microsoft"):
+                    out.append(f"{where}: via must be smtp (a mail server, the default) or microsoft (a Microsoft account), not {target.get('via')!r}")
+                elif via == "microsoft" and target.get("client_id"):     # blank while its secret is not set yet
+                    from . import msmail
+                    try:
+                        msmail.settings(target)
+                    except ValueError as e:
+                        out.append(str(e).replace("notify.email", where))
             if name == "webhook" and str(target.get("format", "json")).lower() not in ("json", "discord", "slack"):
                 out.append(f"{where}: format must be json, discord or slack")
     return out

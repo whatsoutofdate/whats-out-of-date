@@ -115,6 +115,8 @@ message in the log shows which address was counted.
 - **SSH keys** - the public key to put on each host, a button to create or replace the key, the two lines
   that set a host up from this server, and a list of the hosts read over SSH with the key each accepts.
   See [The SSH key](#the-ssh-key).
+- **E-mail** - how e-mail is sent, a button to send a test message, the lines to put in the configuration
+  for each kind of mail account, and the sign-in for a Microsoft account. See [E-mail](#e-mail).
 - **Theme**, under your name in the menu - the colours of the pages. See [Themes](#themes).
 - **API keys**, **Users** and **Change password** - see Login. A new user's password is generated when you
   leave the field empty, and Change password has a Generate button too.
@@ -615,6 +617,92 @@ rest:
 ```
 
 **Test the channels** (admin): `curl -u admin -X POST http://wood.lan:8099/api/test/ntfy` (or `webhook`, `home_assistant`, `email`, `digest`).
+
+## E-mail
+
+E-mail is set up under `settings: notify: email:` in the configuration. `to` is who receives it (one address
+or a list), `digest` is when the summary goes out, and `immediate` lists the events mailed straight away.
+**Settings > E-mail** shows how mail is being sent and has a **Send a test e-mail** button.
+
+Who receives the mail makes no difference to the setup: any of these can send to a Gmail, Outlook or other
+address. What differs is the account the mail is sent **from**.
+
+**Your own domain or mail provider** - a mail server with a user name and password. This also covers mail
+delivery services (Amazon SES, Brevo, Mailgun, SendGrid and the like) and providers that give an app password
+(Fastmail, iCloud, Yahoo): use the server name, user name and password they give you.
+
+```yaml
+email:
+  host: mail.example.com
+  port: 587                      # 587 starts encryption after connecting; 465 is encrypted from the start
+  username: ${SMTP_USER}
+  password: ${SMTP_PASSWORD}
+  from: wood@example.com         # left out: the user name is used
+  to: you@example.com
+```
+
+**Gmail** - the same, with `host: smtp.gmail.com`, your address as `username`, and an app password as the
+password. Google gives an app password under Security > 2-Step Verification > App passwords, and only once
+2-Step Verification is on. Your ordinary Google password is refused.
+
+**A mail relay on your own network** (Postfix, sendmail, a relay container) - name the relay and leave out
+`username` and `password` when it accepts mail from your network without them. `host` is the relay's address
+as the container sees it; `localhost` there is the container itself, not the Docker host.
+
+```yaml
+email:
+  host: relay.example.lan
+  port: 25
+  from: wood@example.lan
+  to: you@example.com
+```
+
+**A Microsoft account** (outlook.com, hotmail.com, live.com, or a work or school account) - see below.
+
+### Sending from a Microsoft account
+
+Microsoft no longer lets a program log in to these mailboxes with a user name and password, and an app
+password does not get round it. Instead you sign in once on Microsoft's own page and approve What's Out of Date
+to send mail as you. It is given permission to send only; it cannot read your mail, and it never sees your
+password. Messages go to Microsoft's mail service over HTTPS (port 443), not to a mail server, so the
+container needs to reach `login.microsoftonline.com` and `graph.microsoft.com`.
+
+Microsoft wants every such program to be registered with it. You register your own copy, once, free:
+
+1. Open the [Microsoft Entra admin centre](https://entra.microsoft.com) and go to **App registrations** >
+   **New registration**. If it says you need a directory first, create a free Azure account with the same
+   Microsoft account and come back.
+2. Give it any name, such as `WOOD mail`. Under **Supported account types** choose **Accounts in any
+   organizational directory and personal Microsoft accounts**. Leave **Redirect URI** empty. Register.
+3. On the page that opens, copy the **Application (client) ID**.
+4. Go to **Authentication**, set **Allow public client flows** to **Yes**, and save.
+
+There is no secret or password to create. Then in the configuration:
+
+```yaml
+email:
+  via: microsoft
+  client_id: 00000000-0000-0000-0000-000000000000    # the Application (client) ID from step 3
+  to: you@example.com
+```
+
+Save it, open **Settings > E-mail**, and press **Sign in with Microsoft**. The page shows a short code and a
+link to Microsoft's sign-in page. Enter the code there, sign in with the account the mail should come from,
+and approve. The settings page notices when you are done. Press **Send a test e-mail** and check that it
+arrives; Microsoft accepting a message is not yet the same as delivering it.
+
+Good to know:
+
+- The mail always comes from the account that signed in. `from` is not used.
+- What is kept is a renewal token, in `data/mail-microsoft.json`, readable only by the container. It is never
+  sent to a browser. **Sign out** on the same page deletes it.
+- The sign-in renews itself each time mail is sent, and once a week when nothing is. Microsoft ends a
+  sign-in that goes unused for about 90 days, and when the account's password changes; the page then says to
+  sign in again.
+- If you chose "personal Microsoft accounts only" in step 2, add `tenant: consumers`. For a work or school
+  account in one organisation only, `tenant:` is that organisation's directory ID or domain, and its
+  administrator may have to approve the app first.
+- Each message is also saved in that account's Sent Items folder.
 
 ## API
 

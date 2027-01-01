@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import configfiles, notify, sources, sshkeys, styles, themes, transport, validate, vuln
+from . import configfiles, msmail, notify, sources, sshkeys, styles, themes, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -37,6 +37,7 @@ class Engine:
         self.lock = threading.Lock()
         self.progress = {"running": False, "done": 0, "total": 0, "item": ""}
         self.settings, self.ssh_cfg, self.items, self.config_error = {}, {}, [], ""
+        self.mail_account = msmail.Account(data_dir)      # the Microsoft account mail is sent from, if any
         self.load_config()
 
     # ------------------------------------------------------------ config
@@ -727,7 +728,10 @@ class Engine:
     def channel(self, name):
         """A notification channel's config, or None while its essentials are still blank."""
         cfg = (self.settings.get("notify") or {}).get(name) or {}
-        need = ("url", "token") if name == "home_assistant" else ("host", "to")
+        if name == "home_assistant":
+            need = ("url", "token")
+        else:       # e-mail goes to a mail server, or to Microsoft with a sign-in in place of a password
+            need = ("client_id", "to") if notify.mail_via(cfg) == "microsoft" else ("host", "to")
         return cfg if all(cfg.get(k) for k in need) else None
 
     def targets(self, name):
@@ -740,9 +744,19 @@ class Engine:
     def _ha(cfg, title, body, base):
         notify.ha_notify(cfg, title, body, base)
 
-    @staticmethod
-    def _mail(cfg, title, body, base):
-        notify.send_email(cfg, title, body + (f"\n\n{base}" if base else ""))
+    def _mail(self, cfg, title, body, base):
+        notify.send_email(cfg, title, body + (f"\n\n{base}" if base else ""), account=self.mail_account)
+
+    def keep_mail_sign_in(self):
+        """Renew the Microsoft sign-in when it has gone unused for a week, so it does not lapse."""
+        mail = self.channel("email")
+        if not mail or notify.mail_via(mail) != "microsoft":
+            return
+        try:
+            self.mail_account.keep_fresh(mail)
+        except Exception as e:
+            log.error("email sign-in: %s", short(e))
+            self.db.meta_set("email_error", short(e))
 
     def send_digest(self, channel=None):
         """Weekly summary by e-mail and/or as a Home Assistant notification (channel=None: both)."""
@@ -760,7 +774,7 @@ class Engine:
         mail = self.channel("email")
         if mail and channel in (None, "email"):
             text, html = notify.digest_bodies(items, by_item, events, base)
-            notify.send_email(mail, subject, text, html)
+            notify.send_email(mail, subject, text, html, account=self.mail_account)
             sent += 1
         ha = self.channel("home_assistant")
         if ha and ha.get("digest") and channel in (None, "home_assistant"):
@@ -949,6 +963,7 @@ class Engine:
                 interval = float(self.settings.get("check_interval_hours", 6)) * 3600
                 if time.time() - _epoch(self.db.meta_get("last_check")) >= interval:
                     self.check()
+                    self.keep_mail_sign_in()
                 self._maybe_digest()
             except Exception:
                 log.exception("scheduler")

@@ -92,6 +92,7 @@ code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
 .code textarea::selection{background:color-mix(in srgb,var(--info) 30%,transparent);color:transparent}
 .y-k{color:var(--y-key)}.y-s{color:var(--y-str)}.y-n{color:var(--y-num)}.y-v{color:var(--y-var);font-weight:600}
 .y-a{color:var(--y-anchor)}.y-c{color:var(--muted);font-style:italic}.y-p{color:var(--muted)}
+#s-mail details{margin:6px 0}#s-mail summary{cursor:pointer;font-weight:600}#s-mail pre{background:var(--chip);border-radius:8px;padding:10px 12px;overflow-x:auto;margin:8px 0}#s-mail .once{margin:0 0 12px;line-height:1.9}
 .once{border:1px solid var(--ok);border-radius:10px;padding:12px 14px;margin-top:12px;display:none}
 .once.on{display:block}
 .once .mono{font-size:calc(14px*var(--fs,1));user-select:all;overflow-wrap:anywhere}
@@ -195,6 +196,55 @@ code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
     <h2>Hosts read over SSH</h2>
     <p>Every host that is read over SSH, and the key it accepted at the last check.</p>
     <table><thead><tr><th>Host</th><th>Key it accepts</th><th>SSH server</th><th>Key exchange</th><th>Items</th></tr></thead><tbody id="sshHosts"></tbody></table>
+  </div>
+</section>
+
+<section id="s-mail">
+  <div class="card">
+    <h2>How e-mail is sent</h2>
+    <p id="mailHow"></p>
+    <div class="row mid"><button id="mailTest" class="primary">Send a test e-mail</button><div class="msg" id="mailMsg" role="status" style="margin:0"></div></div>
+  </div>
+  <div class="card" id="mailMs" style="display:none">
+    <h2>Microsoft account</h2>
+    <p>Microsoft does not let a program log in to a mailbox with a password. You sign in on Microsoft's own page and approve What's Out of Date to send e-mail as you. It cannot read your mail, and it never sees your password.</p>
+    <p id="mailMsState"></p>
+    <div id="mailCodeBox" class="once" role="status"></div>
+    <div class="row mid"><button id="mailSignIn" class="primary"></button><button id="mailSignOut">Sign out</button><div class="msg" id="mailMsMsg" role="status" style="margin:0"></div></div>
+  </div>
+  <div class="card">
+    <h2>Setting it up</h2>
+    <p>E-mail is set up in the configuration, under <code>settings: notify: email:</code>. These are the lines for the usual cases. Put passwords under Secrets and refer to them as <code>${NAME}</code>.</p>
+    <details><summary>Your own domain or mail provider (a mail server with a user name and password)</summary>
+<pre class="mono">email:
+  host: mail.example.com
+  port: 587
+  username: ${SMTP_USER}
+  password: ${SMTP_PASSWORD}
+  from: wood@example.com
+  to: you@example.com</pre>
+      <p>This also covers mail delivery services such as Amazon SES, Brevo, Mailgun and SendGrid: use the server name, user name and password (or API key) they give you.</p></details>
+    <details><summary>Gmail</summary>
+<pre class="mono">email:
+  host: smtp.gmail.com
+  port: 587
+  username: you@gmail.com
+  password: ${GMAIL_APP_PASSWORD}
+  to: you@gmail.com</pre>
+      <p>The password is an app password, not your Google password. Google gives one under Security &gt; 2-Step Verification &gt; App passwords, and only once 2-Step Verification is on.</p></details>
+    <details><summary>A mail relay on your own network (Postfix, sendmail, a relay container)</summary>
+<pre class="mono">email:
+  host: relay.example.lan
+  port: 25
+  from: wood@example.lan
+  to: you@example.com</pre>
+      <p>Leave out the user name and password when the relay accepts mail from your network without them. The host is the relay's address as seen from this container; <code>localhost</code> would be the container itself.</p></details>
+    <details><summary>A Microsoft account (outlook.com, hotmail.com, live.com, or a work or school account)</summary>
+<pre class="mono">email:
+  via: microsoft
+  client_id: 00000000-0000-0000-0000-000000000000
+  to: you@example.com</pre>
+      <p>The client ID is the "Application (client) ID" of an app registration you make once, free, in Microsoft's Entra admin centre; the README walks through it. Save the configuration, then sign in on this page.</p></details>
   </div>
 </section>
 
@@ -359,7 +409,7 @@ async function generated(id, title, advice) {
 const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
 
 // ---- tabs
-const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["ssh", "SSH keys", true], ["keys", "API keys", true], ["users", "Users", true], ["theme", "Theme", false], ["account", "Change password", false]];
+const TABS = [["config", "Configuration", true], ["secrets", "Secrets", true], ["ssh", "SSH keys", true], ["mail", "E-mail", true], ["keys", "API keys", true], ["users", "Users", true], ["theme", "Theme", false], ["account", "Change password", false]];
 function show(name) {
   if (name !== "config" && !leaveEditor()) return;
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
@@ -367,7 +417,7 @@ function show(name) {
   $("#pageTitle").textContent = TABS.find(t => t[0] === name)[1];
   woodMenu.active("settings", name);
   history.replaceState(null, "", "#" + name);
-  ({config: loadFiles, secrets: loadSecrets, ssh: loadSshKey, users: loadUsers, keys: loadKeys, theme: loadThemes, account: () => {}})[name]();
+  ({config: loadFiles, secrets: loadSecrets, ssh: loadSshKey, mail: loadMail, users: loadUsers, keys: loadKeys, theme: loadThemes, account: () => {}})[name]();
 }
 
 // ---- themes: a roller of them, and under it your own dashboard painted in the one it is on
@@ -812,6 +862,75 @@ function showSsh(d) {
       <td>${esc(h.server.replace(/^SSH-2\.0-/, "")) || "–"}</td><td>${esc(h.kex) || "–"}</td><td>${esc(h.items.join(", "))}</td></tr>`;
   }).join("");
 }
+// ---- e-mail: how it is sent, and the Microsoft sign-in
+let mailTimer = 0;
+function mailWaiting(w) {
+  clearTimeout(mailTimer);
+  if (!w) { once("#mailCodeBox", ""); return; }
+  once("#mailCodeBox", `<b>1.</b> Open <a href="${esc(w.verification_uri)}" target="_blank" rel="noopener noreferrer">${esc(w.verification_uri)}</a><br>
+    <b>2.</b> Type in this code: <span class="mono" style="font-size:1.35em;font-weight:700;letter-spacing:.08em">${esc(w.user_code)}</span> <button data-copy>Copy</button><br>
+    <b>3.</b> Sign in with the account the e-mail should come from, and approve.<p style="margin:8px 0 0">This page notices when you are done. The code works for about ${Math.max(1, Math.round(w.seconds_left / 60))} more minutes.</p>`);
+  $("#mailCodeBox [data-copy]").onclick = async e => {
+    try { await navigator.clipboard.writeText(w.user_code); e.target.textContent = "Copied"; }
+    catch (err) { e.target.textContent = "Select it and copy"; }
+  };
+  mailTimer = setTimeout(mailCheck, (w.interval || 5) * 1000 + 250);
+}
+async function mailCheck() {
+  if (!$("#s-mail").classList.contains("on")) return;       // left the page: stop asking
+  let r;
+  try { r = await api("api/config/mail/microsoft/sign-in/check", "POST"); }
+  catch (e) { mailWaiting(null); say("#mailMsMsg", e.message, "bad"); return; }
+  if (r.state === "waiting") { mailTimer = setTimeout(mailCheck, 5250); return; }
+  await loadMail();
+  if (r.state === "done") say("#mailMsMsg", "Signed in" + (r.account ? " as " + r.account : "") + ". Send a test e-mail to be sure it arrives.", "ok");
+  else say("#mailMsMsg", r.detail || "The sign-in did not finish.", "bad");
+}
+function showMail(d) {
+  const ms = d.microsoft;
+  let how;
+  if (!d.set_up) how = "E-mail is not set up yet. The lines to add to the configuration are below.";
+  else if (!d.has_to) how = "The configuration has no <code>to:</code> address yet, so no e-mail is sent.";
+  else if (d.via === "microsoft") how = "E-mail is sent from a Microsoft account, through Microsoft's own mail service.";
+  else if (d.host) how = `E-mail is handed to the mail server <b>${esc(d.host)}</b>.`;
+  else how = "The configuration names no mail server (<code>host:</code>) yet, so no e-mail is sent.";
+  $("#mailHow").innerHTML = how;
+  $("#mailTest").disabled = !d.ready || (ms && !ms.signed_in);
+  $("#mailMs").style.display = ms ? "" : "none";
+  if (!ms) { mailWaiting(null); return; }
+  let state;
+  if (!ms.has_client_id) state = "The configuration has no <code>client_id:</code> yet. Add the Application (client) ID of your app registration, then sign in here.";
+  else if (ms.problem) state = esc(ms.problem);
+  else if (ms.stale) state = `Signed in${ms.account ? " as <b>" + esc(ms.account) + "</b>" : ""}, but for a different app registration or directory than the configuration now names. Sign in again.`;
+  else if (ms.signed_in) state = `Signed in${ms.account ? " as <b>" + esc(ms.account) + "</b>" : ""} since ${esc(when(ms.signed_in_at))}. Last renewed ${esc(when(ms.renewed_at))}. The sign-in renews itself; Microsoft ends one that goes unused for about 90 days.`;
+  else state = "No account is signed in, so no e-mail is sent.";
+  $("#mailMsState").innerHTML = state;
+  $("#mailSignIn").textContent = ms.signed_in ? "Sign in again" : "Sign in with Microsoft";
+  $("#mailSignIn").disabled = !ms.has_client_id || !!ms.problem;
+  $("#mailSignOut").style.display = ms.signed_in ? "" : "none";
+  mailWaiting(ms.waiting);
+}
+async function loadMail() {
+  say("#mailMsg", ""); say("#mailMsMsg", "");
+  try { showMail(await api("api/config/mail")); }
+  catch (e) { $("#mailHow").textContent = ""; say("#mailMsg", e.message, "bad"); }
+}
+$("#mailSignIn").onclick = async () => {
+  say("#mailMsMsg", "Asking Microsoft for a code…");
+  try { mailWaiting(await api("api/config/mail/microsoft/sign-in", "POST")); say("#mailMsMsg", ""); }
+  catch (e) { say("#mailMsMsg", e.message, "bad"); }
+};
+$("#mailSignOut").onclick = async () => {
+  if (!confirm("Sign out of the Microsoft account?\n\nNo e-mail is sent until someone signs in again.")) return;
+  try { await api("api/config/mail/microsoft", "DELETE"); await loadMail(); say("#mailMsMsg", "Signed out.", "ok"); }
+  catch (e) { say("#mailMsMsg", e.message, "bad"); }
+};
+$("#mailTest").onclick = async () => {
+  say("#mailMsg", "Sending…");
+  try { await api("api/test/email", "POST"); say("#mailMsg", "Sent. Check the inbox, and the junk folder, of the address it goes to.", "ok"); }
+  catch (e) { say("#mailMsg", e.message, "bad"); }
+};
+
 async function loadSshKey() {
   try { showSsh(await api("api/config/ssh")); }
   catch (e) { $("#sshKey").value = ""; $("#sshCopy").disabled = true; say("#sshMsg", e.message, "bad"); }
