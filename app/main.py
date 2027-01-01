@@ -26,6 +26,7 @@ log = logging.getLogger("wood")
 HERE = os.path.dirname(__file__)
 engine = Engine(os.environ.get("WOOD_CONFIG", "/config/config.yaml"), os.environ.get("WOOD_DATA", "/data"))
 auth = Auth(engine.data_dir, os.environ.get("WOOD_AUTH", ""))  # see auth.py: generated password unless WOOD_AUTH says otherwise
+engine.people = lambda: [] if auth.off else auth.users()      # who may be sent their own e-mail
 files = configfiles.Files(engine.config_path, engine.data_dir)
 OPEN_PATHS = {"/healthz", "/badge.svg", "/login", "/api/login", "/theme.css", "/style.css"}
 # Read-only status for a Homer card or a Home Assistant sensor. They name every tracked item, so they
@@ -487,13 +488,25 @@ def change_my_password(body: NewPassword, request: Request):
 
 
 # ------------------------------------------------------------------ users and API keys (admin)
-class NewUser(BaseModel):
+class Details(BaseModel):
+    """What is kept about a person besides how they sign in. Each is optional: left out, it is not changed."""
+    first: Optional[str] = None
+    last: Optional[str] = None
+    email: Optional[str] = None
+    digest: Optional[bool] = None       # send this person the digest at their own address
+    alerts: Optional[bool] = None       # send this person alerts at their own address
+
+    def given(self) -> dict:
+        return {k: getattr(self, k) for k in ("first", "last", "email", "digest", "alerts") if getattr(self, k) is not None}
+
+
+class NewUser(Details):
     name: str
     role: str = "viewer"
     password: Optional[str] = None      # left out: one is generated and returned once
 
 
-class UserChange(BaseModel):
+class UserChange(Details):
     role: Optional[str] = None
     password: Optional[str] = None
     generate: bool = False              # true: replace the password with a generated one
@@ -510,6 +523,11 @@ def add_user(body: NewUser):
         password = auth.add_user(body.name.strip(), body.role, body.password or None)
     except ValueError as e:
         raise _bad(e)
+    if body.given():
+        try:
+            auth.set_profile(body.name.strip(), **body.given())
+        except ValueError as e:         # the account exists; only its details were refused
+            raise _bad(ValueError(f"{body.name.strip()} was added, but: {e}"))
     _user_theme_files()
     return {"name": body.name.strip(), "role": body.role, "password": None if body.password else password}
 
@@ -518,6 +536,8 @@ def add_user(body: NewUser):
 def change_user(name: str, body: UserChange):
     out = {"ok": True}
     try:
+        if body.given():
+            auth.set_profile(name, **body.given())
         if body.role:
             auth.set_role(name, body.role)
         if body.password or body.generate:
@@ -884,7 +904,8 @@ def mail_status():
     """How e-mail is set up, and whether a Microsoft account is signed in. Never a password or a token."""
     cfg = _mail_cfg()
     via = notify.mail_via(cfg)
-    out = {"via": via, "set_up": bool(cfg), "has_to": bool(cfg.get("to")), "ready": bool(engine.channel("email")),
+    own = sorted(p["name"] for p in engine.people() if p.get("email") and (p["mail"]["digest"] or p["mail"]["alerts"]))
+    out = {"via": via, "set_up": bool(cfg), "has_to": bool(cfg.get("to")), "ready": bool(engine.mail_sender()), "people": own,
            "host": str(cfg.get("host") or "") if via == "smtp" else ""}
     if via == "microsoft":
         out["microsoft"] = engine.mail_account.status(cfg)
@@ -1150,9 +1171,15 @@ def cpe_search(q: str):
         raise HTTPException(502, short(e))
 
 
+def _my_address(request: Request) -> str:
+    who = request.state.who
+    mine = auth.user(who.name) if who and who.name and not auth.off else None
+    return (mine or {}).get("email", "")
+
+
 @app.post("/api/test/{channel}")
-def test_channel(channel: str):
-    n = {k: engine.channel(k) for k in ("home_assistant", "email")}
+def test_channel(channel: str, request: Request):
+    n = {"home_assistant": engine.channel("home_assistant"), "email": engine.mail_sender()}
     if channel in n and not n[channel]:
         raise HTTPException(400, f"notify.{channel} is not fully configured")
     try:
@@ -1161,7 +1188,11 @@ def test_channel(channel: str):
                 notify.ha_notify(target, "What's Out of Date", f"Test notification - {target['service']} works.",
                                  engine.settings.get("base_url", ""))
         elif channel == "email":
-            notify.send_email(n["email"], "What's Out of Date test", "Test message - this channel works.",
+            # to the shared address, or to the person pressing the button when there is none
+            to = n["email"].get("to") or _my_address(request)
+            if not to:
+                raise HTTPException(400, "There is no address to send to: set notify.email.to, or give your own user an e-mail address.")
+            notify.send_email({**n["email"], "to": to}, "What's Out of Date test", "Test message - this channel works.",
                               account=engine.mail_account)
         elif channel in ("ntfy", "webhook"):
             targets = engine.targets(channel)
@@ -1173,9 +1204,12 @@ def test_channel(channel: str):
         elif channel == "digest":
             engine.send_digest()
         elif channel == "digest-email":        # the button on the E-mail settings page: this channel only
-            if not n["email"]:
+            if not engine.mail_sender():
                 raise HTTPException(400, "notify.email is not fully configured")
-            engine.send_digest("email", keep=True)
+            # to the shared address, and to the person pressing the button if they are sent their own
+            # digest: nobody else is mailed because an admin wanted to see one
+            who = request.state.who
+            engine.send_digest("email", keep=True, only={who.name.casefold()} if who and who.name else set())
         else:
             raise HTTPException(404)
     except HTTPException:

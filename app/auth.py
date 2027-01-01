@@ -35,6 +35,15 @@ MAX_FAILURES, WINDOW, LOCKOUT = 10, 600, 60   # wrong passwords from one address
 SESSION_DAYS = 14
 COOKIE = "wood_session"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+# An address is put in a mail header, so nothing that could start a second header or a second address
+# is let through: no spaces, line breaks, commas, semicolons, quotes or angle brackets.
+EMAIL = re.compile(r"^[^\s@<>,;:\"'\\()\[\]]{1,64}@[^\s@<>,;:\"'\\()\[\]]{1,180}\.[A-Za-z0-9-]{2,24}$")
+MAX_REAL_NAME = 60
+# What a stored account may carry besides its name, role and password. A new kind of detail about a
+# person (a second sign-in step, a passkey) becomes a new key here and in _public(); an account written
+# before that key existed simply does not have it.
+PROFILE = {"first": "", "last": "", "email": ""}
+MAIL = {"digest": False, "alerts": False}      # which e-mails this person is sent, at their own address
 MIN_PASSWORD = 10
 
 
@@ -131,11 +140,51 @@ class Auth:
         return next((u for u in self._read()["users"] if u["name"].casefold() == str(name).casefold()), None)
 
     # ------------------------------------------------------------ accounts
+    @staticmethod
+    def _public(u: dict) -> dict:
+        """What may be shown of a stored account: never its salt or hash."""
+        mail = u.get("mail") if isinstance(u.get("mail"), dict) else {}
+        return {"name": u["name"], "role": u["role"], "fixed": False,
+                **{k: str(u.get(k) or "") for k in PROFILE}, "mail": {k: bool(mail.get(k)) for k in MAIL}}
+
     def users(self) -> list:
-        out = [{"name": u["name"], "role": u["role"], "fixed": False} for u in self._read()["users"]]
-        if self.fixed:
-            out.insert(0, {"name": self.fixed[0], "role": "admin", "fixed": True})
+        out = [self._public(u) for u in self._read()["users"]]
+        if self.fixed:      # the account set by WOOD_AUTH is not stored, so it has no details to keep
+            out.insert(0, {"name": self.fixed[0], "role": "admin", "fixed": True, **PROFILE, "mail": dict(MAIL)})
         return out
+
+    def user(self, name: str):
+        """One stored account's details, or None."""
+        u = self._user(name)
+        return self._public(u) if u else None
+
+    def set_profile(self, name: str, first=None, last=None, email=None, digest=None, alerts=None):
+        """Change a person's details. Anything left as None is not touched; "" clears it."""
+        with self.lock:
+            user = self._user(name)
+            if not user:
+                raise ValueError(f"no user {name!r}" + (": the account set by WOOD_AUTH keeps no details" if self.fixed else ""))
+            new = {}
+            for key, value, label in (("first", first, "first name"), ("last", last, "surname")):
+                if value is not None:
+                    value = " ".join(str(value).split())
+                    if len(value) > MAX_REAL_NAME or any(ord(ch) < 32 or ch in "<>" for ch in value):
+                        raise ValueError(f"a {label} is at most {MAX_REAL_NAME} characters, without < or >")
+                    new[key] = value
+            if email is not None:
+                email = str(email).strip()
+                if email and (len(email) > 254 or not EMAIL.fullmatch(email)):
+                    raise ValueError("that does not look like an e-mail address")
+                new["email"] = email
+            mail = dict(user.get("mail") if isinstance(user.get("mail"), dict) else {})
+            for key, value in (("digest", digest), ("alerts", alerts)):
+                if value is not None:
+                    mail[key] = bool(value)
+            if not new.get("email", user.get("email")) and (mail.get("digest") or mail.get("alerts")):
+                raise ValueError("give an e-mail address before choosing which e-mails to send")
+            user.update(new)
+            user["mail"] = {k: bool(mail.get(k)) for k in MAIL}
+            self._write(self._read())
 
     def _admins_left_without(self, name: str) -> int:
         return sum(1 for u in self._read()["users"] if u["role"] == "admin" and u["name"].casefold() != name.casefold()) \

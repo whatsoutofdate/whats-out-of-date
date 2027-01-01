@@ -36,6 +36,13 @@ this file says so when they do.
   "Needs attention", "Updates available" and "Worth knowing". They are drawn in the theme set for
   everyone (the light default if none is set). "Since the last digest" lists the newest 15 changes and
   counts the rest. A plain-text copy is still sent for mail programs that show no formatting.
+- **E-mail for each person.** A user can be given an e-mail address and sent their own digest, their own
+  alerts, or both. Theirs shows the dashboard as they see it: in their order, without the groups they hid,
+  with the numbers for what they see, and in the theme they chose. Anyone sent their own copy is left off
+  the shared one, and the shared address (`notify.email.to`) is now optional.
+- **More about each user.** Settings > Users now keeps a first name, surname and e-mail address for each
+  user, with an Edit button. An account made before this simply has them empty.
+- **CVE numbers in e-mail are links** to the CVE's entry.
 - **Send the digest now.** A button on Settings > E-mail sends the digest to the e-mail address straight
   away. It does not touch other channels, and the next scheduled digest still reports everything.
 - **A CVE that starts being exploited is announced again.** Until now a CVE sent an alert once, when it

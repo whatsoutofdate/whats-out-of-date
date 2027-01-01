@@ -12,12 +12,22 @@ Outlook needs sit in "<!--[if mso]>" comments, which every other mail program sk
 Each function takes the colours to use, as themes.colours() gives them. Today that is the theme set for
 everyone; when notifications go to people, it is that person's theme, and nothing here changes.
 """
+import re
 from datetime import date, datetime
 from html import escape
 
 FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 SHOWN_EVENTS = 15      # "Since the last digest" lists this many, newest first, and counts the rest
 WORST = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+
+
+CVE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b")
+
+
+def _text(words, c: dict) -> str:
+    """Text from elsewhere, made safe to put in the page, with each CVE number a link to its entry."""
+    return CVE.sub(lambda m: f'<a href="https://nvd.nist.gov/vuln/detail/{m.group(0)}" style="color:{c["info"]};'
+                             f'text-decoration:underline">{m.group(0)}</a>', escape(str(words)))
 
 
 def plural(n: int, word: str) -> str:
@@ -141,19 +151,19 @@ def _row(i: dict, kids: list, c: dict, first: bool) -> str:
     if _whose(i) and (i.get("cve") or {}).get("total"):
         notes.append(f"according to {_whose(i)}")
     line = "" if first else f"border-top:1px solid {c['line']};"
-    out = [f'<tr><td style="{line}padding:11px 6px 11px 16px;vertical-align:top">'
+    out = [f'<tr><td bgcolor="{c["panel"]}" style="{line}padding:11px 6px 11px 16px;vertical-align:top">'
            f'<div style="font-size:15px;font-weight:600;color:{c["text"]}">{escape(str(i["name"]))}</div>'
            f'<div style="font-size:13px;color:{c["muted"]};margin-top:2px">{escape(" · ".join(notes))}</div></td>'
-           f'<td align="right" width="44%" style="{line}padding:11px 14px 11px 6px;vertical-align:top">'
+           f'<td align="right" width="44%" bgcolor="{c["panel"]}" style="{line}padding:11px 14px 11px 6px;vertical-align:top">'
            + "".join(_pill(t, k, c, s) for t, k, s in _shown(pills, i)) + "</td></tr>"]
     for k in kids:
         pills, sub = status(k)
         notes = [s for s in (_versions(k), sub) if s]
         if _whose(k) and (k.get("cve") or {}).get("total") and "no fix released" not in sub:
             notes.append(f"according to {_whose(k)}")
-        out.append(f'<tr><td style="padding:0 6px 9px 30px;vertical-align:top;font-size:13px;color:{c["muted"]}">'
+        out.append(f'<tr><td bgcolor="{c["panel"]}" style="padding:0 6px 9px 30px;vertical-align:top;font-size:13px;color:{c["muted"]}">'
                    f'<span style="color:{c["text"]};font-weight:600">{escape(_label(k))}</span> {escape(" · ".join(notes))}</td>'
-                   f'<td align="right" width="44%" style="padding:0 14px 9px 6px;vertical-align:top">'
+                   f'<td align="right" width="44%" bgcolor="{c["panel"]}" style="padding:0 14px 9px 6px;vertical-align:top">'
                    + "".join(_pill(t, key, c, s) for t, key, s in _shown(pills, k)) + "</td></tr>")
     return "".join(out)
 
@@ -186,16 +196,19 @@ def _page(heading: str, sub: str, rows: str, base_url: str, c: dict) -> str:
         f'text-decoration:none">Open What\'s Out of Date</a></td></tr></table>', "24px 4px 0") if base_url else ""
     head = _block(f'<div style="font-size:20px;font-weight:700;letter-spacing:-.01em;color:{c["text"]}">{escape(heading)}</div>'
                   f'<div style="font-size:13px;color:{c["muted"]};margin-top:2px">{escape(sub)}</div>', "0 4px")
-    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{c["bg"]}" style="background:{c["bg"]}">'
+    # The page says its own background too: where Outlook leaves a hairline between two rows, what shows
+    # through is the page, and that is white unless told otherwise.
+    return (f'<html><body bgcolor="{c["bg"]}" style="margin:0;padding:0;background:{c["bg"]}">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{c["bg"]}" style="background:{c["bg"]}">'
             f'<tr><td align="center" style="padding:22px 10px 30px;font-family:{FONT};color:{c["text"]}">'
             # Outlook has no "no wider than": it is given a table of that width instead
             f'<!--[if mso]><table role="presentation" width="680" cellpadding="0" cellspacing="0" align="center"><tr><td><![endif]-->'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" align="center" style="max-width:680px;margin:0 auto;'
             f'text-align:left;font-family:{FONT};color:{c["text"]}">{head}{rows}{button}</table>'
-            f'<!--[if mso]></td></tr></table><![endif]--></td></tr></table>')
+            f'<!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>')
 
 
-def digest(items: list, events: list, base_url: str, c: dict, summary: dict, when: datetime = None) -> str:
+def digest(items: list, events: list, base_url: str, c: dict, summary: dict, when: datetime = None, who: str = "") -> str:
     """The digest: the dashboard's tiles, then what needs attention, what has an update, and what is worth
     knowing, each thing with the parts it relies on under it."""
     when = when or datetime.now()
@@ -235,13 +248,14 @@ def digest(items: list, events: list, base_url: str, c: dict, summary: dict, whe
     if events:
         shown = list(reversed(events))[:SHOWN_EVENTS]
         rows = "".join(f'<tr><td style="{"" if n == 0 else "border-top:1px solid " + c["line"] + ";"}padding:8px 16px;font-size:13px;'
-                       f'color:{c["text"]}">{escape(str(e["title"]))}</td></tr>' for n, e in enumerate(shown))
+                       f'color:{c["text"]}">{_text(e["title"], c)}</td></tr>' for n, e in enumerate(shown))
         more = len(events) - len(shown)
         if more:
             rows += (f'<tr><td style="border-top:1px solid {c["line"]};padding:8px 16px;font-size:13px;color:{c["muted"]}">'
                      f'and {more} earlier, in the history on the dashboard</td></tr>')
         body.append(_card("Since the last digest", "newest first", rows, c))
-    return _page("What's Out of Date", f"Digest · {when.strftime('%A %d %B %Y').replace(' 0', ' ')}", "".join(body), base_url, c)
+    return _page("What's Out of Date", f"Digest{' for ' + who if who else ''} · {when.strftime('%A %d %B %Y').replace(' 0', ' ')}",
+                 "".join(body), base_url, c)
 
 
 def _event_pill(e: dict) -> tuple:
@@ -262,7 +276,7 @@ def alert(events: list, base_url: str, c: dict, heading: str = "") -> str:
         f'<tr><td style="{"" if n == 0 else "border-top:1px solid " + c["line"] + ";"}padding:10px 6px 10px 14px;vertical-align:top;'
         f'white-space:nowrap">{_pill(*_event_pill(e)[:2], c, _event_pill(e)[2])}</td>'
         f'<td style="{"" if n == 0 else "border-top:1px solid " + c["line"] + ";"}padding:11px 16px 11px 6px;font-size:14px;'
-        f'color:{c["text"]}">{escape(str(e["title"]))}</td></tr>' for n, e in enumerate(order))
+        f'color:{c["text"]}">{_text(e["title"], c)}</td></tr>' for n, e in enumerate(order))
     table = _block(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{c["panel"]}" style="background:{c["panel"]};'
                    f'border:1px solid {c["line"]};border-radius:12px;border-collapse:separate">{rows}</table>', "16px 0 0")
     return _page("What's Out of Date", heading or plural(len(events), "new thing") + " to know about", table, base_url, c)

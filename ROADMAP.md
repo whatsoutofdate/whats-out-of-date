@@ -107,11 +107,28 @@ What it asks of code written now:
 
 ### Notifications per user
 
-Today notifications are sent by WOOD to the channels in `config.yaml`, not to people. Sending each user only
-what concerns them would build on access control or on the personal filter.
+E-mail can now go to people: a user with an address can be sent their own digest and alerts, built from their
+own view (their order, less the groups they hid) and drawn in their theme. Still to do:
+
+- **Let a user choose for themselves.** Today an admin sets a person's address and which e-mails they get.
+  A "My account" page would let each person do it, and change their own name and password in one place.
+- **Each person's own choice of events.** Everyone is sent the kinds listed in `notify.email.immediate`. A
+  person should be able to ask for less (only exploited CVEs, say).
+- **Other channels per person**, such as a phone notification, once there is a "My account" page to set
+  them from.
 
 What it asks of code written now: keep "what happened" (the event) separate from "who is told" (the channel
 and its filters), as it is today.
+
+### More ways to sign in
+
+A second step at sign-in (a code from an authenticator app, TOTP), and sign-in without a password (passkeys).
+
+What it asks of code written now: the accounts file keeps each person as a record with named details
+(`first`, `last`, `email`, `mail`), read with defaults, so a new detail is a new key and an old file still
+loads. A sign-in method would be stored the same way: its secret beside the password hash, never returned by
+the API, with only "is it set up" shown. Sign-in itself is one function (`Auth.login`), which is where a
+second step would be asked for.
 
 ### Teams or owners on items
 

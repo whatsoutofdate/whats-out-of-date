@@ -38,6 +38,9 @@ class Engine:
         self.progress = {"running": False, "done": 0, "total": 0, "item": ""}
         self.settings, self.ssh_cfg, self.items, self.config_error = {}, {}, [], ""
         self.mail_account = msmail.Account(data_dir)      # the Microsoft account mail is sent from, if any
+        # The stored accounts, as auth.users() gives them. The web app sets this; the engine itself knows
+        # nothing about sign-in, only who asked for mail and where to send it.
+        self.people = lambda: []
         self.load_config()
 
     # ------------------------------------------------------------ config
@@ -239,11 +242,13 @@ class Engine:
         """({id: theme}, what is wrong with any theme file that cannot be used)."""
         return themes.load(os.path.dirname(os.path.abspath(self.config_path)))
 
-    def mail_colours(self) -> dict:
-        """The colours e-mail is drawn in: the theme set for everyone, or the light default. Mail cannot
-        follow the reader's device between light and dark the way a page can, so it is one or the other."""
+    def mail_colours(self, view: dict = None) -> dict:
+        """The colours e-mail is drawn in: the theme this person chose (`view` is their own view), else the
+        theme set for everyone, else the light default. Mail cannot follow the reader's device between
+        light and dark the way a page can, so it is one or the other."""
         known, _ = self.themes()
-        theme = themes.find(self.settings.get("theme"), known) or known.get(themes.LIGHT) \
+        theme = themes.find((view or {}).get("theme"), known) or themes.find(self.settings.get("theme"), known) \
+            or known.get(themes.LIGHT) \
             or {"mode": "light", "colors": themes.FALLBACK["light"]}
         return themes.colours(theme, known)
 
@@ -778,7 +783,9 @@ class Engine:
         first_run = self.db.meta_get("baseline_done") != "1"
         self.db.meta_set("baseline_done", "1")
         jobs = [("home_assistant", t, t.get("events") or [], self._ha) for t in self.ha_targets()]
-        mail = self.channel("email")
+        sender = self.mail_sender()
+        people = self.mail_people("alerts") if sender else []
+        mail = self._shared(self.channel("email"), people)
         if mail:
             jobs.append(("email", mail, mail.get("immediate") or [], self._mail))
         jobs += [("ntfy", t, t.get("events") or [], notify.ntfy) for t in self.targets("ntfy")]
@@ -800,6 +807,29 @@ class Engine:
                 except Exception as e:
                     log.error("%s notification failed: %s", channel, short(e))
                     self.db.meta_set(f"{channel}_error", short(e))
+        if people:
+            self._push_people(bucket, sender, people, first_run, base)
+
+    def _push_people(self, bucket, sender, people, first_run, base):
+        """Alerts to each person who asked for them, at their own address and in their own theme. They are
+        told what the shared address would be told (notify.email.immediate), less anything in a group they
+        hid from their own view."""
+        kinds = sender.get("immediate") or []
+        for person, view in people:
+            seen = {r["id"] for r in self.rows_for(view)}
+            chosen = [e for e in bucket if notify.wanted(e, kinds) and e.get("item_id") in seen]
+            if first_run:
+                chosen = [e for e in chosen if e["kev"]]
+            if not chosen:
+                continue
+            try:
+                title, body = notify.push_text(chosen)
+                html = mailview.alert(chosen, base, self.mail_colours(view), title.split(": ", 1)[-1])
+                notify.send_email({**sender, "to": person["email"]}, title, body + (f"\n\n{base}" if base else ""), html,
+                                  account=self.mail_account)
+            except Exception as e:
+                log.error("e-mail to %s failed: %s", person["name"], short(e))
+                self.db.meta_set("email_error", short(e))
 
     def ha_targets(self):
         """One entry per Home Assistant notify service, each with its own event filter."""
@@ -818,6 +848,42 @@ class Engine:
         else:       # e-mail goes to a mail server, or to Microsoft with a sign-in in place of a password
             need = ("client_id", "to") if notify.mail_via(cfg) == "microsoft" else ("host", "to")
         return cfg if all(cfg.get(k) for k in need) else None
+
+    def mail_sender(self):
+        """notify.email once it says how to send (a mail server, or a Microsoft app), whether or not it
+        names a shared address. None until then."""
+        cfg = (self.settings.get("notify") or {}).get("email")
+        if not isinstance(cfg, dict):
+            return None
+        return cfg if cfg.get("client_id" if notify.mail_via(cfg) == "microsoft" else "host") else None
+
+    def mail_people(self, kind: str, only=None) -> list:
+        """[(person, their own view)] for everyone who is sent this kind of mail ("digest" or "alerts") at
+        their own address. `only`: just these user names, lower case."""
+        out = []
+        for p in self.people():
+            if p.get("fixed") or not p.get("email") or not (p.get("mail") or {}).get(kind):
+                continue
+            if only is not None and p["name"].casefold() not in only:
+                continue
+            out.append((p, configfiles.load_view(self.data_dir, p["name"])))
+        return out
+
+    @staticmethod
+    def _shared(cfg, people: list):
+        """The shared address(es) of notify.email, without anyone who is sent their own copy: they would
+        otherwise get the same news twice. None when nobody is left."""
+        if not cfg:
+            return None
+        to = cfg.get("to") or []
+        own = {p["email"].casefold() for p, _ in people}
+        rest = [a for a in (to if isinstance(to, list) else [to]) if str(a).strip().casefold() not in own]
+        return {**cfg, "to": rest} if rest else None
+
+    def rows_for(self, view: dict) -> list:
+        """The items one person sees: in their order, without the groups they chose to hide."""
+        hidden = self.hidden_groups(view)
+        return [r for r in self.list_items(view) if r["grp"] not in hidden]
 
     def targets(self, name):
         """The destinations of a channel that takes one mapping or a list of them (ntfy, webhook),
@@ -843,10 +909,16 @@ class Engine:
             log.error("email sign-in: %s", short(e))
             self.db.meta_set("email_error", short(e))
 
-    def send_digest(self, channel=None, keep=False):
+    @staticmethod
+    def _digest_subject(s: dict) -> str:
+        return (f"What's Out of Date digest: {mailview.plural(s['outdated'], 'update')}, {mailview.plural(s['cves'], 'CVE')}"
+                + (f", {s['kev']} exploited" if s["kev"] else ""))
+
+    def send_digest(self, channel=None, keep=False, only=None):
         """Weekly summary by e-mail and/or as a Home Assistant notification (channel=None: both).
         keep: leave "since the last digest" as it is, so the next scheduled digest still reports it all.
-        That is for a digest someone asked to see now, on one channel."""
+        That is for a digest someone asked to see now, on one channel.
+        only: of the people who are sent their own digest, just these user names (lower case)."""
         items = self.list_items()
         by_item = {}
         for c in self.db.q("SELECT * FROM cves"):
@@ -863,15 +935,31 @@ class Engine:
         events = self.db.q("SELECT * FROM events WHERE digested=0 ORDER BY id")
         base = self.settings.get("base_url", "")
         s = self.summary()
-        subject = (f"What's Out of Date digest: {mailview.plural(s['outdated'], 'update')}, {mailview.plural(s['cves'], 'CVE')}"
-                   + (f", {s['kev']} exploited" if s["kev"] else ""))
-        sent = 0
-        mail = self.channel("email")
-        if mail and channel in (None, "email"):
+        subject = self._digest_subject(s)
+        sent, failed = 0, ""
+        sender = self.mail_sender() if channel in (None, "email") else None
+        people = self.mail_people("digest", only) if sender else []
+        mail = self._shared(self.channel("email"), people) if sender else None
+        if mail:
             text, _ = notify.digest_bodies(items, by_item, events, base)
             html = mailview.digest(items, events, base, self.mail_colours(), s)
             notify.send_email(mail, subject, text, html, account=self.mail_account)
             sent += 1
+        # Each person who asked for it gets their own: the items in their order, without the groups they
+        # hid, with the numbers for what they see, in their theme. One bad address does not stop the rest.
+        for person, view in people:
+            rows = self.rows_for(view)
+            seen = {r["id"] for r in rows}
+            mine = [e for e in events if e["item_id"] in seen]
+            theirs_s = self.summary(rows)
+            try:
+                text, _ = notify.digest_bodies(rows, by_item, mine, base)
+                html = mailview.digest(rows, mine, base, self.mail_colours(view), theirs_s, who=person.get("first") or person["name"])
+                notify.send_email({**sender, "to": person["email"]}, self._digest_subject(theirs_s), text, html, account=self.mail_account)
+                sent += 1
+            except Exception as e:
+                failed = failed or f"e-mail to {person['name']} failed: {short(e)}"
+                log.error("digest e-mail to %s failed: %s", person["name"], short(e))
         ha = self.channel("home_assistant")
         if ha and ha.get("digest") and channel in (None, "home_assistant"):
             service = ha.get("digest_service") or self.ha_targets()[0]["service"]
@@ -883,7 +971,7 @@ class Engine:
                     send(t, subject, notify.digest_push(items, by_item), base)
                     sent += 1
         if not sent:
-            raise ValueError("no digest channel is configured")
+            raise ValueError(failed or "no digest channel is configured")
         if not keep:
             self.db.x("UPDATE events SET digested=1")
 

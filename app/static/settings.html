@@ -203,7 +203,7 @@ code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
   <div class="card">
     <h2>How e-mail is sent</h2>
     <p id="mailHow"></p>
-    <div class="row mid"><button id="mailTest" class="primary">Send a test e-mail</button><button id="mailDigest" title="Sends the digest to the e-mail address only. The next scheduled digest is not affected.">Send the digest now</button><div class="msg" id="mailMsg" role="status" style="margin:0"></div></div>
+    <div class="row mid"><button id="mailTest" class="primary">Send a test e-mail</button><button id="mailDigest" title="Sends the digest to the shared address, and to you if you are sent your own. Nobody else is mailed, and the next scheduled digest is not affected.">Send the digest now</button><div class="msg" id="mailMsg" role="status" style="margin:0"></div></div>
   </div>
   <div class="card" id="mailMs" style="display:none">
     <h2>Microsoft account</h2>
@@ -267,9 +267,14 @@ code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
   <div class="card">
     <h2>Users</h2>
     <p>An admin can change everything here. A viewer can see the dashboard and start checks, nothing else. User names are not case sensitive; passwords are.</p>
-    <table><thead><tr><th>User</th><th>Role</th><th></th></tr></thead><tbody id="userRows"></tbody></table>
-    <div class="row" style="margin-top:14px">
-      <div><label for="uName">User name</label><input type="text" id="uName" spellcheck="false" autocapitalize="none" autocomplete="off" size="18"></div>
+    <p class="sub" id="userMailNote" style="margin-top:-4px"></p>
+    <div style="overflow-x:auto"><table><thead><tr><th>User</th><th>E-mail</th><th>Role</th><th></th></tr></thead><tbody id="userRows"></tbody></table></div>
+    <h3 style="margin:18px 0 0;font-size:inherit">Add a user</h3>
+    <div class="row" style="margin-top:6px">
+      <div><label for="uName">User name</label><input type="text" id="uName" spellcheck="false" autocapitalize="none" autocomplete="off" size="16"></div>
+      <div><label for="uFirst">First name</label><input type="text" id="uFirst" maxlength="60" autocomplete="off" size="14"></div>
+      <div><label for="uLast">Surname</label><input type="text" id="uLast" maxlength="60" autocomplete="off" size="14"></div>
+      <div><label for="uMail">E-mail (optional)</label><input type="text" id="uMail" inputmode="email" maxlength="254" autocomplete="off" spellcheck="false" size="24"></div>
       <div><label for="uRole">Role</label><select id="uRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
       <div><label for="uPass">Password (leave empty to generate one)</label><input type="password" id="uPass" autocomplete="new-password" size="22"></div>
       <button id="uAdd" class="primary">Add user</button>
@@ -360,6 +365,27 @@ code,.mono{font-family:var(--mono);font-size:calc(12.5px*var(--fs,1))}
   </div>
 </section>
 </main>
+<dialog id="userBox" aria-labelledby="userBoxTitle">
+  <form method="dialog" id="userForm">
+    <h2 id="userBoxTitle">Edit user</h2>
+    <p class="sub" style="margin:0">The user name itself cannot be changed: it is what they sign in with.</p>
+    <label for="ueFirst">First name</label>
+    <input type="text" id="ueFirst" maxlength="60" autocomplete="off">
+    <label for="ueLast">Surname</label>
+    <input type="text" id="ueLast" maxlength="60" autocomplete="off">
+    <label for="ueMail">E-mail address</label>
+    <input type="text" id="ueMail" maxlength="254" autocomplete="off" spellcheck="false" inputmode="email">
+    <label style="margin-top:16px">Sent to this address</label>
+    <label style="font-weight:400;margin:4px 0"><input type="checkbox" id="ueDigest"> The digest, showing their own view in their own theme</label>
+    <label style="font-weight:400;margin:4px 0"><input type="checkbox" id="ueAlerts"> Alerts, as soon as a check finds something</label>
+    <div class="msg" id="ueMsg" role="alert"></div>
+    <div class="row mid">
+      <button type="submit" class="primary" id="ueSave" value="save">Save</button>
+      <button type="button" id="ueCancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="newThemeBox" aria-labelledby="newThemeTitle">
   <form method="dialog" id="newThemeForm">
     <h2 id="newThemeTitle">New theme file</h2>
@@ -890,10 +916,15 @@ function showMail(d) {
   const ms = d.microsoft;
   let how;
   if (!d.set_up) how = "E-mail is not set up yet. The lines to add to the configuration are below.";
-  else if (!d.has_to) how = "The configuration has no <code>to:</code> address yet, so no e-mail is sent.";
   else if (d.via === "microsoft") how = "E-mail is sent from a Microsoft account, through Microsoft's own mail service.";
   else if (d.host) how = `E-mail is handed to the mail server <b>${esc(d.host)}</b>.`;
   else how = "The configuration names no mail server (<code>host:</code>) yet, so no e-mail is sent.";
+  if (d.ready) {
+    const own = (d.people || []).map(esc).join(", ");
+    how += d.has_to ? " It goes to the shared address in the configuration (<code>to:</code>)" + (own ? `, and these users are sent their own: <b>${own}</b>.` : ". A user can be sent their own as well: see <b>Users</b>.")
+      : own ? ` There is no shared address (<code>to:</code>); these users are sent their own: <b>${own}</b>.`
+      : " Nobody is sent any yet: add a shared address (<code>to:</code>) to the configuration, or give a user an address under <b>Users</b>.";
+  }
   $("#mailHow").innerHTML = how;
   $("#mailTest").disabled = $("#mailDigest").disabled = !d.ready || (ms && !ms.signed_in);
   $("#mailMs").style.display = ms ? "" : "none";
@@ -1115,12 +1146,42 @@ $("#secSave").onclick = async () => {
 };
 
 // ---- users
+let userList = [];
+const none = '<span class="sub">-</span>';
 async function loadUsers() {
-  const users = await api("api/users");
-  $("#userRows").innerHTML = users.map(u => `<tr><td>${esc(u.name)}${u.name.toLowerCase() === me.name.toLowerCase() ? ' <span class="pill mute">you</span>' : ""}</td>
+  const [users, mail] = await Promise.all([api("api/users"), api("api/config/mail").catch(() => ({}))]);
+  userList = users;
+  $("#userMailNote").innerHTML = mail.ready ? "Give a user an e-mail address to send them their own digest or alerts."
+    : "A user can be sent their own digest or alerts once e-mail is set up under <b>E-mail</b>. You can fill in addresses now.";
+  $("#userRows").innerHTML = users.map(u => {
+    const sent = [u.mail.digest && "digest", u.mail.alerts && "alerts"].filter(Boolean).join(" and ");
+    const real = esc([u.first, u.last].filter(Boolean).join(" "));
+    return `<tr><td>${esc(u.name)}${u.name.toLowerCase() === me.name.toLowerCase() ? ' <span class="pill mute">you</span>' : ""}${real ? `<div class="sub">${real}</div>` : ""}</td>
+    <td>${u.email ? `${esc(u.email)}<div class="sub">${sent ? "is sent the " + sent : "is sent nothing"}</div>` : none}</td>
     <td>${u.fixed ? '<span class="pill mute">Admin, set by WOOD_AUTH</span>' : `<select data-role="${esc(u.name)}" aria-label="Role of ${esc(u.name)}"><option value="viewer"${u.role === "viewer" ? " selected" : ""}>Viewer</option><option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option></select>`}</td>
-    <td class="act">${u.fixed ? "" : `<button data-reset="${esc(u.name)}">New password</button><button class="danger" data-del="${esc(u.name)}">Delete</button>`}</td></tr>`).join("");
+    <td class="act">${u.fixed ? "" : `<button data-edit="${esc(u.name)}">Edit</button><button data-reset="${esc(u.name)}">New password</button><button class="danger" data-del="${esc(u.name)}">Delete</button>`}</td></tr>`;
+  }).join("");
 }
+let editing = "";
+function editUser(name) {
+  const u = userList.find(x => x.name === name); if (!u) return;
+  editing = name;
+  $("#userBoxTitle").textContent = "Edit " + name;
+  $("#ueFirst").value = u.first; $("#ueLast").value = u.last; $("#ueMail").value = u.email;
+  $("#ueDigest").checked = u.mail.digest; $("#ueAlerts").checked = u.mail.alerts;
+  say("#ueMsg", "");
+  $("#userBox").showModal();
+}
+$("#ueCancel").onclick = () => $("#userBox").close();
+$("#userForm").onsubmit = async e => {
+  e.preventDefault();
+  const email = $("#ueMail").value.trim(), digest = $("#ueDigest").checked, alerts = $("#ueAlerts").checked;
+  if (!email && (digest || alerts)) return say("#ueMsg", "Give an e-mail address, or untick both boxes.", "bad");
+  try {
+    await api("api/users/" + encodeURIComponent(editing), "PATCH", {first: $("#ueFirst").value, last: $("#ueLast").value, email, digest, alerts});
+    $("#userBox").close(); say("#userMsg", `Saved ${editing}.`, "ok"); loadUsers();
+  } catch (err) { say("#ueMsg", err.message, "bad"); }
+};
 const shown = (name, password) => `<b>Password for ${esc(name)}</b> - shown once, copy it now:<div class="mono" style="margin-top:6px">${esc(password)}</div>`;
 $("#userRows").onchange = async e => {
   const name = e.target.dataset.role; if (!name) return;
@@ -1130,6 +1191,7 @@ $("#userRows").onchange = async e => {
 };
 $("#userRows").onclick = async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.edit) return editUser(b.dataset.edit);
   try {
     if (b.dataset.reset && confirm(`Give ${b.dataset.reset} a new generated password? The current one stops working.`)) {
       const r = await api("api/users/" + encodeURIComponent(b.dataset.reset), "PATCH", {generate: true});
@@ -1145,8 +1207,10 @@ $("#uAdd").onclick = async () => {
   const name = $("#uName").value.trim(), password = $("#uPass").value;
   if (!name) return say("#userMsg", "Give a user name.", "bad");
   try {
-    const r = await api("api/users", "POST", {name, role: $("#uRole").value, password: password || null});
-    $("#uName").value = ""; $("#uPass").value = ""; say("#userMsg", `Added ${name}.`, "ok");
+    const r = await api("api/users", "POST", {name, role: $("#uRole").value, password: password || null,
+      first: $("#uFirst").value, last: $("#uLast").value, email: $("#uMail").value.trim()});
+    for (const id of ["#uName", "#uPass", "#uFirst", "#uLast", "#uMail"]) $(id).value = "";
+    say("#userMsg", `Added ${name}.`, "ok");
     once("#userOnce", r.password ? shown(name, r.password) : ""); loadUsers();
   } catch (e) { say("#userMsg", e.message, "bad"); }
 };

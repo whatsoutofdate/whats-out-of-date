@@ -622,7 +622,18 @@ rest:
 
 E-mail is set up under `settings: notify: email:` in the configuration. `to` is who receives it (one address
 or a list), `digest` is when the summary goes out, and `immediate` lists the events mailed straight away.
-**Settings > E-mail** shows how mail is being sent and has a **Send a test e-mail** button.
+**Settings > E-mail** shows how mail is being sent and has a **Send a test e-mail** button and a **Send the
+digest now** button.
+
+**Each person's own e-mail.** `to` is a shared address: it is sent everything, drawn in the theme set for
+everyone. A user can be sent their own as well. Under **Settings > Users**, press **Edit** beside a user, give
+them an e-mail address, and tick the digest, alerts, or both. Theirs shows the dashboard as they see it: in
+their order, without the groups they chose to hide, with the numbers for what they see, and in the theme they
+chose. Alerts are the kinds listed in `immediate`, less anything in a group they hid. Someone who is sent their
+own copy is left off the shared one, and `to` can be left out altogether if everyone is sent their own.
+
+Hiding a group is a choice a user makes for their own view, not a restriction: it keeps things out of their
+mail, and they can show the group again whenever they like.
 
 Who receives the mail makes no difference to the setup: any of these can send to a Gmail, Outlook or other
 address. What differs is the account the mail is sent **from**.

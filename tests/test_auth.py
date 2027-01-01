@@ -32,7 +32,7 @@ def test_first_start_creates_admin_with_a_generated_password(tmp_path, caplog):
     assert re.fullmatch(r"([a-z2-9]{4}-){3}[a-z2-9]{4}", pw)
     saved = (tmp_path / "auth.json").read_text()
     assert pw not in saved
-    assert a.users() == [{"name": "admin", "role": "admin", "fixed": False}]
+    assert a.users() == [{"name": "admin", "role": "admin", "fixed": False, "first": "", "last": "", "email": "", "mail": {"digest": False, "alerts": False}}]
     assert a.identify(authorization=basic("admin", pw))[1].role == "admin"
 
 
@@ -85,7 +85,7 @@ def test_wood_auth_adds_a_fixed_admin_and_generates_nothing(tmp_path, caplog):
     assert printed is None and not (tmp_path / "auth.json").exists()
     assert a.identify(authorization=basic("sean", "S3cret:with:colons"))[1].admin
     assert status(a, authorization=basic("SEAN", "s3cret:with:colons")) == 401
-    assert a.users()[0] == {"name": "Sean", "role": "admin", "fixed": True}
+    assert a.users()[0] == {"name": "Sean", "role": "admin", "fixed": True, "first": "", "last": "", "email": "", "mail": {"digest": False, "alerts": False}}
     assert status(a, cookie=a.session_for("sean")) == 200       # the login page works for it too
     assert Auth(str(tmp_path), "justapassword").login("Admin", "justapassword")[0] == 200
 

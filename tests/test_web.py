@@ -153,7 +153,7 @@ def test_managing_users(web):
     c = signed_in(new, "admin", pw)
     assert c.post("/api/users", headers=H, json={"name": "kim", "role": "admin", "password": "Chosen-password-1"}).json()["password"] is None
     assert c.post("/api/users", headers=H, json={"name": "KIM", "role": "viewer"}).status_code == 400
-    assert c.get("/api/users").json() == [{"name": "admin", "role": "admin", "fixed": False}, {"name": "kim", "role": "admin", "fixed": False}]
+    assert c.get("/api/users").json() == [{"name": "admin", "role": "admin", "fixed": False, "first": "", "last": "", "email": "", "mail": {"digest": False, "alerts": False}}, {"name": "kim", "role": "admin", "fixed": False, "first": "", "last": "", "email": "", "mail": {"digest": False, "alerts": False}}]
     assert c.patch("/api/users/Kim", headers=H, json={"role": "viewer"}).status_code == 200
     assert c.patch("/api/users/admin", headers=H, json={"role": "viewer"}).status_code == 400      # the only admin
     assert c.delete("/api/users/admin", headers=H).status_code == 400
@@ -207,7 +207,7 @@ def test_wood_auth_account_can_sign_in_on_the_page_but_not_change_its_password_t
     assert pw is None
     c = signed_in(new, "Boss", "Fixed-password-1")
     assert c.get("/api/me").json()["can_change_password"] is False
-    assert c.get("/api/users").json() == [{"name": "boss", "role": "admin", "fixed": True}]
+    assert c.get("/api/users").json() == [{"name": "boss", "role": "admin", "fixed": True, "first": "", "last": "", "email": "", "mail": {"digest": False, "alerts": False}}]
     assert c.post("/api/me/password", headers=H, json={"current": "Fixed-password-1", "new": "Another-password-1"}).status_code == 400
 
 
