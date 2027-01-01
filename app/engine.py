@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from . import configfiles, msmail, notify, sources, sshkeys, styles, themes, transport, validate, vuln
+from . import configfiles, mailview, msmail, notify, sources, sshkeys, styles, themes, transport, validate, vuln
 from .db import DB
 from .presets import COMPONENTS, load_presets
 from .util import clean, compare, env_subst, fill, now_iso, slug, vnorm, vtuple
@@ -239,6 +239,14 @@ class Engine:
         """({id: theme}, what is wrong with any theme file that cannot be used)."""
         return themes.load(os.path.dirname(os.path.abspath(self.config_path)))
 
+    def mail_colours(self) -> dict:
+        """The colours e-mail is drawn in: the theme set for everyone, or the light default. Mail cannot
+        follow the reader's device between light and dark the way a page can, so it is one or the other."""
+        known, _ = self.themes()
+        theme = themes.find(self.settings.get("theme"), known) or known.get(themes.LIGHT) \
+            or {"mode": "light", "colors": themes.FALLBACK["light"]}
+        return themes.colours(theme, known)
+
     def styles(self) -> tuple:
         """({id: style}, what is wrong with any style file that cannot be used)."""
         return styles.load(os.path.dirname(os.path.abspath(self.config_path)))
@@ -282,13 +290,18 @@ class Engine:
         return out
 
     # ------------------------------------------------------------ events
-    def event(self, bucket, key, kind, item, title, detail="", severity="", kev=0):
+    def event(self, bucket, key, kind, item, title, detail="", severity="", kev=0, quiet=False):
+        """Record that something happened, once per key, and queue it to be sent. `quiet` records it as
+        already told, so it is neither sent now nor listed in the next digest: for what was true before
+        WOOD started looking, which is not news. Returns whether the key was new."""
         try:
-            self.db.x("INSERT INTO events(key,kind,item_id,title,detail,severity,kev,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                      (key, kind, item["id"], title, detail, severity, kev, now_iso()))
+            self.db.x("INSERT INTO events(key,kind,item_id,title,detail,severity,kev,created_at,digested) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (key, kind, item["id"], title, detail, severity, kev, now_iso(), int(quiet)))
         except sqlite3.IntegrityError:
-            return  # already reported
-        bucket.append({"kind": kind, "title": title, "severity": severity, "kev": kev, "item_id": item["id"]})
+            return False  # already reported
+        if not quiet:
+            bucket.append({"kind": kind, "title": title, "severity": severity, "kev": kev, "item_id": item["id"]})
+        return True
 
     # ------------------------------------------------------------ one item
     def check_item(self, item, ctx, kev_feed, bucket, force_cve=False, reloaded=False):
@@ -427,38 +440,48 @@ class Engine:
                     return self.check_item(item, ctx, kev_feed, bucket, force_cve, reloaded=True)
                 except Exception as e:
                     log.warning("reload of %s failed: %s", spec["device_of"], short(e))
-        self._check_cves(item, row, current, mode, status, upd.get("latest", ""), kev_feed, bucket, force_cve)
-        self._check_distro(item, row, current, mode, "changed_at" in upd, ctx, force_cve, kev_feed)
+        by = self._check_distro(item, row, current, mode, "changed_at" in upd, ctx, force_cve, kev_feed, bucket)
+        self._check_cves(item, row, current, mode, status, upd.get("latest", ""), kev_feed, bucket, force_cve, by)
 
-    def _check_distro(self, item, row, current, mode, changed, ctx, force, kev_feed=None):
+    def _check_distro(self, item, row, current, mode, changed, ctx, force, kev_feed=None, bucket=None):
         """What the distribution says about the package this component came from: which CVEs it still
         counts as open. Kept beside the list matched on the version number, never in place of it. A
-        question that fails clears what was known and says why: a failed scan is never a count of zero."""
+        question that fails clears what was known and says why: a failed scan is never a count of zero.
+
+        Returns who raises this item's CVE alerts: "distro" (this list does, so the version-matched list
+        stays quiet), "lost" (this list did until now and could not be read, so the version-matched list
+        alerts only for what it has not seen before, and not for everything it kept quiet about), or ""
+        (there is no such list: the version-matched list alerts as it always has)."""
         iid, spec = item["id"], item.get("distro")
+        bucket = [] if bucket is None else bucket
+        had = bool(row.get("distro_source"))
         nothing = {"distro_source": "", "distro_package": "", "distro_candidate": "", "distro_checked_at": "",
                    "distro_note": ""}
         if not spec or not current or mode != "version":
             if row.get("distro_source") or row.get("distro_note"):
                 self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
                 self.db.update_item(iid, **nothing)
-            return
+            return ""
         max_age = float(self.settings.get("cve_interval_hours", 24)) * 3600
         fresh = time.time() - _epoch(row.get("distro_checked_at") or "") < max_age
         if not force and not changed and fresh and not row.get("distro_note"):
-            return
+            return "distro" if had else ""
         try:
             found = sources.distro_cves(spec, ctx)
         except sources.NoDistroData:
             # not this distribution's package: there is no second list, and nothing to say about it
             self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
             self.db.update_item(iid, **{**nothing, "distro_checked_at": now_iso()})
-            return
+            return "lost" if had else ""
         except Exception as e:
             log.info("distro-cves probe for %s gave no answer: %s", iid, short(e))
             self.db.x("DELETE FROM distro_cves WHERE item_id=?", (iid,))
+            # distro_alerts is kept: when the list is read again, it is compared with nothing, and the
+            # alert keys already recorded stop anything being sent twice
             self.db.update_item(iid, **{**nothing, "distro_note": short(e)[:300]})
-            return
-        known = {r["cve_id"]: r["first_seen"] for r in self.db.q("SELECT cve_id, first_seen FROM distro_cves WHERE item_id=?", (iid,))}
+            return "lost" if had or row.get("distro_note") else ""
+        before = {r["cve_id"]: r for r in self.db.q("SELECT cve_id, first_seen, state, kev FROM distro_cves WHERE item_id=?", (iid,))}
+        known = {k: r["first_seen"] for k, r in before.items()}
         try:   # how likely each is to be exploited: good to have, and not worth losing the list over
             epss = vuln.epss_scores([f["cve_id"] for f in found["cves"]]) if found["cves"] else {}
         except Exception:
@@ -467,6 +490,7 @@ class Engine:
             c.execute("DELETE FROM distro_cves WHERE item_id=?", (iid,))
             for f in found["cves"]:
                 k = (kev_feed or {}).get(f["cve_id"])      # known to be exploited, whoever listed the CVE
+                f["kev"] = int(bool(k))
                 ransom = int(bool(k) and str(k.get("knownRansomwareCampaignUse", "")).lower() == "known")
                 c.execute("INSERT OR REPLACE INTO distro_cves(item_id,cve_id,state,fix_version,fix_origin,priority,severity,"
                           "score,summary,published,url,first_seen,kev,kev_date,ransomware,epss) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -474,7 +498,54 @@ class Engine:
                            f["score"], f["summary"], f["published"], f["url"], known.get(f["cve_id"], now_iso()),
                            int(bool(k)), (k or {}).get("dateAdded", ""), ransom, epss.get(f["cve_id"])))
         self.db.update_item(iid, distro_source=found["source"], distro_package=f"{found['package']} {found['version']}",
-                            distro_candidate=found["candidate"], distro_checked_at=now_iso(), distro_note="")
+                            distro_candidate=found["candidate"], distro_checked_at=now_iso(), distro_note="", distro_alerts=1)
+        # A list that was already being shown before alerts went by it is not news: it is recorded,
+        # and only what is being exploited is sent. After that, each change is.
+        self._distro_events(item, row, current, found, before, bucket, settled=had and not row.get("distro_alerts"))
+        return "distro"
+
+    def _distro_events(self, item, row, current, found, before, bucket, settled):
+        """Alerts from the distribution's list: a CVE it newly counts as open, one that has started being
+        exploited, and a fix that can now be installed. Each is sent once. A CVE that stays open with no
+        fix is not repeated."""
+        iid, skip = item["id"], self.ignored(item["id"])
+        whose = found["source"].rsplit(" ", 1)[0]                       # "Ubuntu 26.04" -> "Ubuntu"
+        rank = {"critical": "CRITICAL", "high": "HIGH", "medium": "MEDIUM", "low": "LOW", "negligible": "LOW"}
+        say = {"fix": f"fix waiting: install {found['candidate'] or 'the update'}", "paid": f"fix needs {whose} Pro",
+               "open": "no fix released yet", "unknown": f"not assessed by {whose} yet"}
+        new_fix, new_paid = [], []
+        for f in found["cves"]:
+            cid = f["cve_id"]
+            if cid.upper() in skip:
+                continue    # dismissed in the configuration: stays visible in the panel, never notifies
+            was = before.get(cid)
+            kev = int(bool(f.get("kev")))
+            sev = f["severity"] or rank.get(str(f["priority"]).lower(), "")
+            label = (f["severity"] or f["priority"] or "unscored").title()
+            tag = "EXPLOITED " if kev else ""
+            first = self.event(bucket, f"cve:{iid}:{cid}", "cve", item,
+                       f"{tag}{cid} ({label}) affects {item['name']} {current}, according to {whose} - {say.get(f['state'], say['open'])}",
+                       f["summary"], sev, kev, quiet=settled and not kev)
+            if kev and was and not was["kev"] and not first:      # told of before, and now being used in attacks
+                self.event(bucket, f"kev:{iid}:{cid}", "cve", item,
+                           f"EXPLOITED {cid} in {item['name']} {current} is now being used in attacks - {say.get(f['state'], say['open'])}",
+                           f["summary"], sev, 1)
+            if f["state"] == "fix" and not (was and was["state"] == "fix"):
+                new_fix.append(cid)
+            if f["state"] == "paid" and not (was and was["state"] == "paid"):
+                new_paid.append(cid)
+        package, installed = found["package"], found["version"]
+        offered = found["candidate"]
+        if new_fix and offered and offered != installed:
+            n = len(new_fix)
+            self.event(bucket, f"release:{iid}:{offered}", "release", item,
+                       f"{item['name']}: update {offered} from {whose} fixes {n} CVE{'s' * (n != 1)} - installed {installed}",
+                       ", ".join(sorted(new_fix)), quiet=settled)
+        if new_paid:
+            n = len(new_paid)
+            self.event(bucket, f"paid:{iid}:{','.join(sorted(new_paid))}"[:240], "release", item,
+                       f"{item['name']}: a fix for {n} CVE{'s' * (n != 1)} needs {whose} Pro - not in the free updates for {installed}",
+                       ", ".join(sorted(new_paid)), quiet=settled)
 
     def _distro_support(self, item, row, info, changed, ctx):
         """Upstream has ended this component's branch. If the installed package comes from a distro
@@ -522,7 +593,9 @@ class Engine:
                     continue
         return ""
 
-    def _check_cves(self, item, row, current, mode, status, latest, kev_feed, bucket, force):
+    def _check_cves(self, item, row, current, mode, status, latest, kev_feed, bucket, force, by=""):
+        """The CVEs matched on the version number. `by` is who raises this item's alerts, as
+        _check_distro says: when the distribution's list does, this one is kept and shown but sends nothing."""
         iid, cfg = item["id"], item.get("cve") or []
         label = vuln.source_label(cfg)
         if not cfg or not current or mode != "version":
@@ -546,7 +619,8 @@ class Engine:
                 except Exception:
                     fixed = None
             epss = vuln.epss_scores([c["cve_id"] for c in found]) if found else {}
-            known = {r["cve_id"]: r["first_seen"] for r in self.db.q("SELECT cve_id, first_seen FROM cves WHERE item_id=?", (iid,))}
+            seen = {r["cve_id"]: r for r in self.db.q("SELECT cve_id, first_seen, kev FROM cves WHERE item_id=?", (iid,))}
+            known = {k: r["first_seen"] for k, r in seen.items()}
             with self.db.conn() as c:
                 c.execute("DELETE FROM cves WHERE item_id=?", (iid,))
                 for f in found:
@@ -564,11 +638,18 @@ class Engine:
             for f in found:
                 if f["cve_id"].upper() in skip:
                     continue  # dismissed in config.yaml: stays visible in the panel, never notifies
+                if by == "distro" or (by == "lost" and f["cve_id"] in seen):
+                    continue  # the distribution's list speaks for this item, or did when this was first seen
                 tag = "EXPLOITED " if f["kev"] else ""
                 sev = f["severity"].title() or "Unscored"
-                self.event(bucket, f"cve:{iid}:{f['cve_id']}", "cve", item,
-                           f"{tag}{f['cve_id']} ({sev}) affects {item['name']} {current}",
-                           f["summary"], f["severity"], f["kev"])
+                first = self.event(bucket, f"cve:{iid}:{f['cve_id']}", "cve", item,
+                                   f"{tag}{f['cve_id']} ({sev}) affects {item['name']} {current}",
+                                   f["summary"], f["severity"], f["kev"])
+                was = seen.get(f["cve_id"])
+                if f["kev"] and was and not was["kev"] and not first:     # told of before, and now being used in attacks
+                    self.event(bucket, f"kev:{iid}:{f['cve_id']}", "cve", item,
+                               f"EXPLOITED {f['cve_id']} in {item['name']} {current} is now being used in attacks",
+                               f["summary"], f["severity"], 1)
             self.db.update_item(iid, cve_source=label, cve_version=current, cve_checked_at=now_iso(), cve_error="")
         except Exception as e:
             self.db.update_item(iid, cve_source=label, cve_error=short(e))
@@ -708,7 +789,11 @@ class Engine:
                 chosen = [e for e in chosen if e["kev"]]
             if chosen:
                 try:
-                    if channel in ("ntfy", "webhook"):
+                    if channel == "email":
+                        title, body = notify.push_text(chosen)
+                        html = mailview.alert(chosen, base, self.mail_colours(), title.split(": ", 1)[-1])
+                        notify.send_email(cfg, title, body + (f"\n\n{base}" if base else ""), html, account=self.mail_account)
+                    elif channel in ("ntfy", "webhook"):
                         send(cfg, *notify.push_text(chosen), base, urgent=any(e.get("kev") for e in chosen))
                     else:
                         send(cfg, *notify.push_text(chosen), base)
@@ -765,15 +850,24 @@ class Engine:
         for c in self.db.q("SELECT * FROM cves"):
             if c["cve_id"].upper() not in self.ignored(c["item_id"]):
                 by_item.setdefault(c["item_id"], []).append(c)
+        # A component that is the distribution's own package is reported by the distribution's list,
+        # as it is on the dashboard. Each entry is given the fields the version-matched ones have.
+        theirs = {i["id"] for i in items if i.get("distro_source")}
+        for iid in theirs:
+            by_item.pop(iid, None)
+        for c in self.db.q("SELECT * FROM distro_cves"):
+            if c["item_id"] in theirs and c["cve_id"].upper() not in self.ignored(c["item_id"]):
+                by_item.setdefault(c["item_id"], []).append({**c, "fixed_in_latest": int(c["state"] == "fix")})
         events = self.db.q("SELECT * FROM events WHERE digested=0 ORDER BY id")
         base = self.settings.get("base_url", "")
         s = self.summary()
-        subject = (f"What's Out of Date digest: {s['outdated']} updates, {s['cves']} CVEs"
+        subject = (f"What's Out of Date digest: {mailview.plural(s['outdated'], 'update')}, {mailview.plural(s['cves'], 'CVE')}"
                    + (f", {s['kev']} exploited" if s["kev"] else ""))
         sent = 0
         mail = self.channel("email")
         if mail and channel in (None, "email"):
-            text, html = notify.digest_bodies(items, by_item, events, base)
+            text, _ = notify.digest_bodies(items, by_item, events, base)
+            html = mailview.digest(items, events, base, self.mail_colours(), s)
             notify.send_email(mail, subject, text, html, account=self.mail_account)
             sent += 1
         ha = self.channel("home_assistant")

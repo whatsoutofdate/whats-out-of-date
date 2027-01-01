@@ -159,7 +159,10 @@ def digest_push(items: list, cves_by_item: dict) -> str:
         lines.append("Maintenance mode: " + ", ".join(maint[:8]) + (f", and {len(maint) - 8} more" if len(maint) > 8 else ""))
     risky = []
     for i in comps:
-        n = len(cves_by_item.get(i["id"], []))
+        cs = cves_by_item.get(i["id"], [])
+        n = len(cs)
+        if i.get("distro_source"):      # the distribution's own package: only what can be acted on is listed here
+            n = sum(1 for c in cs if c.get("state") in ("fix", "paid") or c["kev"])
         if n or i["eol"]:
             risky.append(f"{i['name']} {i['current']} (" + " + ".join(
                 ([f"{n} CVE{'s' * (n != 1)}"] if n else []) + (["end of life"] if i["eol"] else [])) + ")")
@@ -171,12 +174,16 @@ def digest_push(items: list, cves_by_item: dict) -> str:
     return "\n".join(lines) or "Everything tracked is up to date with no known CVEs."
 
 
+SHOWN_EVENTS = 15      # how many lines "Since the last digest" lists before it counts the rest
+
+
 def digest_bodies(items: list, cves_by_item: dict, events: list, base_url: str):
     """Plain-text and HTML bodies for the scheduled digest."""
     outdated = [i for i in items if i["status"] == "outdated"]
     vulnerable = [i for i in items if cves_by_item.get(i["id"])]
-    text = [f"{len(items)} items tracked, {len(outdated)} with an update available, "
-            f"{len(vulnerable)} with known CVEs.", ""]
+    tops = [i for i in items if not i.get("parent")]      # the things you run; the rest are what they rely on
+    text = [f"{len(tops)} items tracked. {len(outdated)} of them or their components have an update available, "
+            f"{len(vulnerable)} have known CVEs.", ""]
     html = [f"<p>{escape(text[0])}</p>"]
 
     def section(title, rows):
@@ -194,10 +201,19 @@ def digest_bodies(items: list, cves_by_item: dict, events: list, base_url: str):
                     key=lambda s: {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}.get(s, 0))
         fixed = sum(1 for c in cs if c["fixed_in_latest"])
         row = f"{i['name']} {i['current']}: {len(cs)} CVE(s), worst {worst}"
+        whose = (i.get("distro_source") or "").rsplit(" ", 1)[0]     # "Ubuntu 26.04" -> "Ubuntu"; "" for most items
+        if whose:
+            row += f", according to {whose}"
         if kev:
             row += f", {kev} EXPLOITED IN THE WILD"
         if fixed and i["status"] == "outdated":
             row += f" - {fixed} fixed by updating to {i['latest']}"
+        if whose:
+            paid = sum(1 for c in cs if c.get("state") == "paid")
+            if paid:
+                row += f" - {paid} fixed only with {whose} Pro"
+            if not fixed and not paid:
+                row += " - no fix released yet"
         vuln_rows.append(row)
     section("Known vulnerabilities in installed versions", vuln_rows)
     section("Updates available", [
@@ -210,7 +226,10 @@ def digest_bodies(items: list, cves_by_item: dict, events: list, base_url: str):
                                            else "security fixes only") + ")"
         + (f" - {i['support_note']}" if i.get("support_note") else "")
         for i in items if i.get("support") == "maintenance"])
-    section("Since the last digest", [e["title"] for e in events])
+    recent = [e["title"] for e in reversed(events)][:SHOWN_EVENTS]
+    if len(events) > len(recent):
+        recent.append(f"and {len(events) - len(recent)} earlier, in the history on the dashboard")
+    section("Since the last digest (newest first)", recent)
     section("Could not be checked", [f"{i['name']}: {i['detect_error']}" for i in items if i["detect_error"]])
     if base_url:
         text.append(base_url)

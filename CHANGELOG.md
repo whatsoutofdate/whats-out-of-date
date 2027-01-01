@@ -24,7 +24,21 @@ this file says so when they do.
   component is the newest package Ubuntu offers, and its status is Update available, Fix needs Ubuntu Pro,
   Waiting on Ubuntu or Up to date. Waiting on Ubuntu alone does not put an item under Needs attention; an
   update, a fix that needs Ubuntu Pro or an exploited CVE does. A CVE only Ubuntu lists carries the
-  "exploited in the wild" flag like any other. Alerts are unchanged for now.
+  "exploited in the wild" flag like any other.
+  Alerts for such a component go by Ubuntu's list too: one when Ubuntu newly counts a CVE as open, one
+  when a fix can be installed ("Ubuntu offers openssl ..., which fixes 2 CVEs", sent as a `release`
+  event) or needs Ubuntu Pro, and one when a CVE starts being exploited. A CVE that stays open with no fix
+  is not repeated, and the CVEs Ubuntu has already fixed in its package no longer send anything. The
+  first check after updating sends only what is being exploited, since the rest is already on the
+  dashboard. The digest reports these components by Ubuntu's list as well.
+- **E-mail looks like the dashboard.** The digest and the alerts sent by e-mail now carry the dashboard's
+  tiles, its coloured status labels, and each item with the parts it relies on beneath it, sorted into
+  "Needs attention", "Updates available" and "Worth knowing". They are drawn in the theme set for
+  everyone (the light default if none is set). "Since the last digest" lists the newest 15 changes and
+  counts the rest. A plain-text copy is still sent for mail programs that show no formatting.
+- **A CVE that starts being exploited is announced again.** Until now a CVE sent an alert once, when it
+  was first seen; if it was added to the list of CVEs exploited in the wild later, nothing more was sent.
+  Now that sends a second alert, marked EXPLOITED, for every item.
   A question that fails is said to have failed, and is never shown as nothing open.
   **Host scripts must be updated on each probed host**: this is a new read-only question, `distro-cves`,
   which takes nothing from the caller. Until then the panel says the host's probe script is older.

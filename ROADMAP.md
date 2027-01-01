@@ -20,8 +20,8 @@ Roughly in this order. What is finished is in the [changelog](CHANGELOG.md), not
      listed with every CVE of its upstream version, although the distribution has fixed most of them
      without changing that version. The first part is built, for Ubuntu: the item's panel shows which
      of them Ubuntu still counts as open ("Affects this computer") and which it does not, and the
-     status, the "latest" version, the counts and "needs attention" go by Ubuntu's list. Still to do:
-     - alerts for a new CVE on that list, a fix that becomes available, and an exploited one;
+     status, the "latest" version, the counts, "needs attention", the alerts and the digest go by
+     Ubuntu's list. Still to do:
      - Debian, from its security tracker, read by WOOD itself: a second reader beside Ubuntu's;
      - the same for an operating system row, and for the databases (their programs are not on the path).
 2. **Forms instead of YAML.** Add and change items from the web page. Reordering the dashboard, the

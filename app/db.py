@@ -52,7 +52,8 @@ class DB:
             # the distro_ columns: what the distribution says about the package a component came from.
             # distro_source is its name ("Ubuntu 26.04") and is empty when there is no such list.
             for column in ("parent", "component", "label", "support", "support_until", "support_note", "app_notes",
-                           "distro_source", "distro_package", "distro_candidate", "distro_checked_at", "distro_note"):
+                           "distro_source", "distro_package", "distro_candidate", "distro_checked_at", "distro_note",
+                           "distro_alerts"):
                 try:
                     c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT DEFAULT ''")
                 except sqlite3.OperationalError:

@@ -672,10 +672,13 @@ Microsoft wants every such program to be registered with it. You register your o
 1. Open the [Microsoft Entra admin centre](https://entra.microsoft.com) and go to **App registrations** >
    **New registration**. If it says you need a directory first, create a free Azure account with the same
    Microsoft account and come back.
-2. Give it any name, such as `WOOD mail`. Under **Supported account types** choose **Accounts in any
-   organizational directory and personal Microsoft accounts**. Leave **Redirect URI** empty. Register.
+2. Give it any name, such as `WOOD mail`. Under **Supported account types** choose **Any Entra ID Tenant +
+   Personal Microsoft accounts**. Leave **Redirect URI** empty. Register.
 3. On the page that opens, copy the **Application (client) ID**.
-4. Go to **Authentication**, set **Allow public client flows** to **Yes**, and save.
+4. Go to **Authentication**, open its **Settings** tab, switch **Allow public client flows** on, and save.
+
+Nothing needs adding under **API permissions**, and there is no need to press **Grant admin consent**: the
+one permission, to send mail, is asked for when you sign in.
 
 There is no secret or password to create. Then in the configuration:
 
@@ -699,7 +702,7 @@ Good to know:
 - The sign-in renews itself each time mail is sent, and once a week when nothing is. Microsoft ends a
   sign-in that goes unused for about 90 days, and when the account's password changes; the page then says to
   sign in again.
-- If you chose "personal Microsoft accounts only" in step 2, add `tenant: consumers`. For a work or school
+- If you chose "Personal accounts only" in step 2, add `tenant: consumers`. For a work or school
   account in one organisation only, `tenant:` is that organisation's directory ID or domain, and its
   administrator may have to approve the app first.
 - Each message is also saved in that account's Sent Items folder.
@@ -761,7 +764,11 @@ Change things (admin): `POST /api/items/{id}/manual {"version": "..."}` · `POST
   - **Update the host scripts for this.** On hosts that use the locked-down probe, it is a new question,
     `distro-cves`. Until the scripts on a host are updated, its panel says the probe script is older than
     this check.
-  - Alerts do not use this yet: a notification about a new CVE still comes from the version-matched list.
+  - **Alerts go by Ubuntu's list too.** For such a component you are told when Ubuntu newly counts a CVE
+    as open, when a fix can be installed or needs Ubuntu Pro (a `release` event), and when a CVE starts
+    being exploited. A CVE that stays open with no fix is not sent again, and what Ubuntu has already
+    fixed in its package sends nothing. If the host cannot be asked, alerts fall back to the
+    version-matched list for CVEs it has not seen before, and do not send everything it kept quiet about.
 - A CVE can match the version and still not apply, because NVD matches on product and version only. For
   example, the app's own Python component ships with CVE-2026-3087 ignored (at the time of writing): it
   affects Python on Windows only, and the container runs Linux. Dismiss a case like this with the Ignore
