@@ -41,7 +41,10 @@ def send_email(cfg: dict, subject: str, text: str, html: str = "", account=None)
     msg["To"] = ", ".join(to)
     msg.set_content(text)
     if html:
-        msg.add_alternative(html, subtype="html")
+        # base64, not "quoted-printable": that one breaks long lines with a "=" at the end of each, and a
+        # mail service that mishandles one of those breaks leaves stray "=" signs and lost letters all
+        # through the page. base64 has nothing in it that can be misread.
+        msg.add_alternative(html, subtype="html", cte="base64")
     if microsoft:
         account.send(cfg, msg)
         return

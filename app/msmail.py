@@ -271,7 +271,9 @@ class Account:
 
     def send(self, cfg: dict, message):
         """Hand a finished message (email.message.EmailMessage) to Microsoft to send."""
-        body = base64.b64encode(message.as_bytes())
+        # Mail lines end in CR LF. Python writes a bare LF unless told otherwise, and Microsoft then
+        # misreads the message: it arrives with stray "=" signs and letters missing.
+        body = base64.b64encode(message.as_bytes(policy=message.policy.clone(linesep="\r\n")))
         for attempt in (1, 2):
             r = _post(SEND, data=body, headers={"Authorization": f"Bearer {self.token(cfg)}", "Content-Type": "text/plain"})
             if r.status_code == 401 and attempt == 1:       # the access token was withdrawn early: get another

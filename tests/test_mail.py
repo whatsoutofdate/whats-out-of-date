@@ -173,7 +173,8 @@ def test_a_message_is_handed_to_microsoft_with_the_signed_in_sender(tmp_path, ms
     assert kw["headers"] == {"Authorization": "Bearer access-1", "Content-Type": "text/plain"}
     sent = base64.b64decode(kw["data"]).decode()
     assert "From: me@outlook.example" in sent and "someone-else" not in sent
-    assert "To: someone@example.com" in sent and "Subject: Hello" in sent and "Plain text" in sent and "<p>Rich</p>" in sent
+    assert "To: someone@example.com" in sent and "Subject: Hello" in sent and "Plain text" in sent
+    assert base64.b64encode(b"<p>Rich</p>\n").decode() in sent        # the page travels as base64
 
 
 def test_a_spent_access_token_is_renewed_and_the_new_renewal_token_kept(tmp_path, ms):
@@ -347,3 +348,43 @@ def test_the_settings_page_has_the_email_section():
     menu = open(os.path.join(os.path.dirname(msmail.__file__), "static", "menu.js"), encoding="utf-8").read()
     assert 'id="s-mail"' in page and '["mail", "E-mail"]' in menu and "mail: loadMail" in page
     assert "via: microsoft" in page and "smtp.gmail.com" in page
+
+
+def test_the_message_reaches_microsoft_intact():
+    """A long, mostly plain page used to go out "quoted-printable" with bare LF line ends, and arrived
+    with stray "=" signs and letters missing."""
+    import base64
+    import email
+    from email import policy
+    from email.message import EmailMessage
+    page = "<div>" + "<td style=\"padding:12px 14px\">6.5 \u2192 6.7 \u00b7 released</td>" * 300 + "</div>"
+    sent = {}
+
+    class Account(msmail.Account):
+        def token(self, cfg):
+            return "t"
+
+        def sender(self):
+            return "me@example.com"
+
+    class Answer:
+        status_code = 202
+
+    def post(url, data=None, headers=None, **more):
+        sent["body"] = base64.b64decode(data)
+        return Answer()
+
+    old, msmail._post = msmail._post, post
+    try:
+        notify.send_email({"via": "microsoft", "client_id": "x", "to": "you@example.com"}, "s", "plain \u00b7 text", page,
+                          account=Account("."))
+    finally:
+        msmail._post = old
+    raw = sent["body"]
+    assert b"\n" not in raw.replace(b"\r\n", b"")            # every line ends CR LF
+    assert max(len(line) for line in raw.split(b"\r\n")) <= 78
+    got = email.message_from_bytes(raw, policy=policy.default)
+    html = got.get_body(("html",))
+    assert html["Content-Transfer-Encoding"] == "base64"
+    assert html.get_content().strip() == page
+    assert got.get_body(("plain",)).get_content().strip() == "plain \u00b7 text"
