@@ -116,6 +116,12 @@ own view (their order, less the groups they hid) and drawn in their theme. Still
   person should be able to ask for less (only exploited CVEs, say).
 - **Other channels per person**, such as a phone notification, once there is a "My account" page to set
   them from.
+- **Send one person their digest now.** A button beside a user, for an admin to check what that person is
+  told. This matters most once access control decides what a person may see. Today "Send the digest now"
+  mails only the shared address and whoever pressed it.
+- **Send everyone's at once, for testing only.** Useful while developing, annoying in real use, so it
+  belongs behind a development setting and not on the page. Until then the request `POST /api/test/digest`
+  does it.
 
 What it asks of code written now: keep "what happened" (the event) separate from "who is told" (the channel
 and its filters), as it is today.

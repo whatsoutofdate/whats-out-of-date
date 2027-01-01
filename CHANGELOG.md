@@ -3,7 +3,7 @@
 Notable changes in each release. Versions below 1.0 may change settings or file layouts between releases;
 this file says so when they do.
 
-## Unreleased
+## 0.7.0
 
 - **E-mail from a Microsoft account.** Outlook.com, Hotmail and Live mailboxes, and work or school ones,
   no longer accept a user name and password from a program. With `via: microsoft` under `notify.email`,
